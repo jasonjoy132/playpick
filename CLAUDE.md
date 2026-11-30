@@ -63,6 +63,7 @@
 ## 데이터 출처와 구조
 
 - **IGDB**(주 데이터, 전체 게임 실시간 조회): `server/providers/igdbProvider.js` (Apicalypse, 초당 4회 제한 `slot()`)
+  - 추천 인원(`recommendFromIgdb`): 협동 최대 인원 2~32명이면 그 인원(32 넘으면 잘못된 값으로 보고 안 씀 → AI·정보 없음), 아니면 최대 8명 이하일 때 그 범위. 최소는 혼자서도 되면 1(`soloPlayable`: 싱글 표시 · 배틀로얄·MMO · 온라인 최대 > 한 팀 인원인 매칭 대전, 예 롤 1~5), 아니면 2(둘이서만 하는 협동·로컬 대전)
   - 트레일러: IGDB `videos`(YouTube 영상 ID)에서 하나(`trailerOf`: 출시 → 공식 → trailer → 첫 영상, ID 모양 아니면 버림). 상세 '트레일러' 칸은 누르기 전엔 YouTube 미리보기 그림만, 누르면 `youtube-nocookie.com` 으로 재생. 게관위에는 영상이 없어 IGDB에 없는 게임은 칸 없음. 홈 첫 화면 큰 그림·인기 1위는 사진 대신 트레일러를 바로 소리 없이 반복 재생(`BackdropTrailer`, 멈춤·소리 단추 없음, 화면 가까이 오면 미리 불러 몰래 재생·YouTube 단추가 사라진 3.8초 뒤 사진을 덮음·동작 줄이기면 사진), 인기 2~6위는 마우스를 1.2초 올리면 팝업으로 재생(`TrailerPeek.jsx`, 마우스 기기만)
   - **Steam 공식 트레일러**(`server/services/steamTrailer.js`): 홈(`/api/featured`)만, IGDB 구매처에 Steam 상점 주소가 있는 게임에 Steam 상점 API(`appdetails?filters=movies`)의 HLS 주소(`hls_h264`)를 `steamTrailer`로 붙임(메모리 하루 저장, 최대 2.5초만 기다림, live 모드만). 화면은 브라우저가 HLS를 재생하면(Chrome·Edge·Safari) `<video>`로 바로 재생 — YouTube처럼 단추가 안 떠서 기다릴 필요 없음, 앞 12초(등급 안내·로고) 건너뜀. Firefox·오류면 YouTube. 첫 화면 배경 게임은 Steam 영상 있는 게임 먼저
 - **게임물관리위원회(게관위)**: 전체 목록 색인 `.cache/grac-index.json`(약 3.3만 건, 로컬은 매일 증분·주 1회 전체) + git 시드 `server/data/grac-index.json`(배포는 이것만 읽음, `refresh:grac`로 갱신), IGDB에 있는지 확인 캐시 `.cache/grac-igdb-check.json`(+ 시드 `server/data/`). IGDB에 없는 게관위 게임만 '게관위 카드'로 보임

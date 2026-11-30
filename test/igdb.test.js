@@ -44,7 +44,10 @@ const tokenOk = () => json({ access_token: 'TOKEN-1', expires_in: 5000, token_ty
 test('플레이 인원 도출 규칙', () => {
   assert.deepEqual(derivePlayers(IGDB_GAME), { min: 1, max: 4 });
   assert.deepEqual(derivePlayers({ game_modes: [{ name: 'Single player' }] }), { min: 1, max: 1 });
-  assert.deepEqual(derivePlayers({ game_modes: [{ name: 'Multiplayer' }], multiplayer_modes: [{ onlinemax: 10 }] }), { min: 2, max: 10 });
+  // 온라인 대전(매칭)만 있어도 혼자 들어갈 수 있음 → 최소 1명. 로컬 대전·둘이서만 하는 협동은 최소 2명
+  assert.deepEqual(derivePlayers({ game_modes: [{ name: 'Multiplayer' }], multiplayer_modes: [{ onlinemax: 10 }] }), { min: 1, max: 10 });
+  assert.deepEqual(derivePlayers({ game_modes: [{ name: 'Multiplayer' }], multiplayer_modes: [{ offlinemax: 4 }] }), { min: 2, max: 4 });
+  assert.deepEqual(derivePlayers({ game_modes: [{ name: 'Co-operative' }], multiplayer_modes: [{ onlinemax: 2, onlinecoopmax: 2 }] }), { min: 2, max: 2 });
   assert.equal(derivePlayers({ game_modes: [{ name: 'Single player' }, { name: 'Multiplayer' }] }), null, '최대 인원 근거 없음');
   assert.equal(derivePlayers({}), null);
 });

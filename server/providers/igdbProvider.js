@@ -97,7 +97,7 @@ export const SINGLE_PLAYER_MODE = 1;
 const MP_MAX_FIELDS = ['onlinemax', 'offlinemax', 'onlinecoopmax', 'offlinecoopmax'];
 
 /**
- * 인원 조건 → IGDB where 절 (derivePlayers 와 같은 기준)
+ * 인원 조건 → IGDB where 절 (1명은 싱글 플레이 게임만 — 매칭으로 혼자 하는 온라인 대전 게임은 검색어로는 안 거름)
  *  - 1명: game_modes 에 Single player
  *  - n명(2~4): 멀티플레이 최대 인원(온라인/오프라인/협동) 중 하나라도 n 이상
  *  - 5(5명 이상): 최대 인원 5 이상
@@ -144,38 +144,56 @@ export function storeFromUrl(url) {
   return hit ? { name: hit[1], url, isDemo: false } : null;
 }
 
+const modeNames = (game) => (game.game_modes || []).map((m) => m.name);
+const mpNums = (game, fields) => (game.multiplayer_modes || []).flatMap((m) => fields.map((f) => m[f])).filter((n) => Number.isInteger(n) && n > 0);
+const ONLINE_CROWD = /Battle Royale|Massively Multiplayer/i; // 배틀로얄·MMO: 혼자 들어가도 모르는 사람과 같이 함
+export const COOP_MAX_TRUST = 32; // 협동 최대 인원이 이보다 크면(예: 99) 잘못 넣은 값으로 보고 쓰지 않음(외부 AI 반영 기준과 같음)
+
+/**
+ * 혼자서도 할 수 있는지
+ *  - game_modes 에 Single player
+ *  - 온라인 대전·매칭 게임: 온라인 최대 인원이 한 팀(협동 최대)보다 많으면 모르는 사람과 매칭되므로 혼자 들어가도 됨 (롤: 온라인 10 > 팀 5)
+ *  - 배틀로얄·MMO
+ *  둘이서만 하는 협동 게임(잇 테이크 투: 온라인 2 = 협동 2)이나 로컬 전용 대전은 혼자 안 됨
+ */
+export function soloPlayable(game) {
+  const modes = modeNames(game);
+  if (modes.includes('Single player') || modes.some((m) => ONLINE_CROWD.test(m))) return true;
+  const online = Math.max(0, ...mpNums(game, ['onlinemax']));
+  const coop = Math.max(0, ...mpNums(game, ['onlinecoopmax', 'offlinecoopmax']));
+  return online >= 2 && online > coop;
+}
+
 /**
  * 플레이 인원 도출 (IGDB 데이터에 근거가 있을 때만)
  *  - multiplayer_modes 의 최대 인원(online/offline/coop max) 중 가장 큰 값 = 최대 인원
- *    최소 인원: game_modes 에 'Single player' 가 있으면 1, 없으면 2
+ *    최소 인원: 혼자서도 할 수 있으면(soloPlayable) 1, 아니면 2
  *  - 멀티플레이 정보가 없고 game_modes 가 'Single player' 뿐이면 1명
  *  - 그 외에는 null (정보 없음)
  */
 export function derivePlayers(game) {
-  const modes = (game.game_modes || []).map((m) => m.name);
-  const hasSingle = modes.includes('Single player');
-  const maxes = (game.multiplayer_modes || [])
-    .flatMap((m) => [m.onlinemax, m.offlinemax, m.onlinecoopmax, m.offlinecoopmax])
-    .filter((n) => Number.isInteger(n) && n > 0);
+  const modes = modeNames(game);
+  const maxes = mpNums(game, MP_MAX_FIELDS);
   if (maxes.length) {
     const max = Math.max(...maxes);
-    const min = hasSingle ? 1 : 2;
+    const min = soloPlayable(game) ? 1 : 2;
     return { min: Math.min(min, max), max };
   }
-  if (modes.length === 1 && hasSingle) return { min: 1, max: 1 };
+  if (modes.length === 1 && modes[0] === 'Single player') return { min: 1, max: 1 };
   return null;
 }
 
 /**
  * 추천 인원 (IGDB 실제 데이터로 정할 수 있는 경우만, 아니면 null → AI 추정 대상)
- *  1) 협동 최대 인원(onlinecoopmax/offlinecoopmax)이 2명 이상: 친구와 한 팀으로 하는 인원 (예: 배그 스쿼드 4명)
+ *  1) 협동 최대 인원(onlinecoopmax/offlinecoopmax)이 2~COOP_MAX_TRUST명: 친구와 한 팀으로 하는 인원 (예: 배그 스쿼드 4명, 롤 5명)
+ *     최소는 혼자서도 되면 1(싱글·매칭 대전), 아니면 2
  *  2) 최대 인원이 8명 이하(싱글 전용 포함): 그 범위 그대로
- *  3) 그 밖(대규모 대전·MMO 등 최대 인원만 크게 있는 경우, 정보 없음) → null
+ *  3) 그 밖(대규모 대전·MMO 등 최대 인원만 크게 있는 경우, 협동 인원이 말이 안 되게 큰 경우, 정보 없음) → null
  */
 export function recommendFromIgdb(game, players = derivePlayers(game)) {
-  const hasSingle = (game.game_modes || []).some((m) => m.name === 'Single player');
-  const coop = Math.max(0, ...(game.multiplayer_modes || []).flatMap((m) => [m.onlinecoopmax, m.offlinecoopmax]).filter((n) => Number.isInteger(n) && n > 0));
-  if (coop >= 2) return { min: hasSingle ? 1 : 2, max: coop, source: 'igdb-coop' };
+  const coop = Math.max(0, ...mpNums(game, ['onlinecoopmax', 'offlinecoopmax']));
+  if (coop >= 2 && coop <= COOP_MAX_TRUST) return { min: soloPlayable(game) ? 1 : 2, max: coop, source: 'igdb-coop' };
+  if (coop > COOP_MAX_TRUST) return null;
   if (players && players.max <= 8) return { min: players.min, max: players.max, source: 'igdb' };
   return null;
 }

@@ -14,6 +14,18 @@ test('IGDB로 정하는 추천 인원: 협동 인원 우선, 최대 8명 이하�
   assert.equal(recommendFromIgdb({}), null);
 });
 
+test('IGDB 추천 인원: 싱글 표시 없는 온라인 대전은 매칭으로 혼자도 됨, 둘이서만 하는 협동은 2명부터, 말이 안 되는 협동 인원은 안 씀', () => {
+  // 롤: 싱글 표시 없음, 온라인 10명 · 한 팀 5명 → 1~5 (예전엔 2~5)
+  const lol = { game_modes: [{ name: 'Multiplayer' }, { name: 'Co-operative' }], multiplayer_modes: [{ onlinemax: 10, onlinecoopmax: 5 }] };
+  assert.deepEqual(recommendFromIgdb(lol), { min: 1, max: 5, source: 'igdb-coop' });
+  // 배틀로얄은 팀 인원 표시가 없어도 혼자 들어감
+  assert.deepEqual(recommendFromIgdb({ game_modes: [{ name: 'Multiplayer' }, { name: 'Battle Royale' }], multiplayer_modes: [{ onlinecoopmax: 3 }] }), { min: 1, max: 3, source: 'igdb-coop' });
+  // 잇 테이크 투: 온라인 2 = 협동 2 → 2~2
+  assert.deepEqual(recommendFromIgdb({ game_modes: [{ name: 'Co-operative' }, { name: 'Split screen' }], multiplayer_modes: [{ onlinemax: 2, onlinecoopmax: 2, offlinecoopmax: 2 }] }), { min: 2, max: 2, source: 'igdb-coop' });
+  // 협동 99명처럼 잘못 넣은 값은 쓰지 않음 → AI 추정·정보 없음으로
+  assert.equal(recommendFromIgdb({ game_modes: [{ name: 'Single player' }, { name: 'Multiplayer' }], multiplayer_modes: [{ onlinemax: 99, onlinecoopmax: 99 }] }), null);
+});
+
 test('추천 인원으로 판정: 배그(최대 100, 추천 1~4)는 5명 이상에 불일치', () => {
   const game = { title: 'X', players: { min: 1, max: 100 }, recommendedPlayers: { min: 1, max: 4, source: 'ai' }, platforms: ['pc'], genres: ['shooting'] };
   const st = (n) => evaluateGame(game, { players: n, platforms: [], genres: [] }).checks[0].status;
