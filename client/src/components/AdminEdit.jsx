@@ -70,6 +70,7 @@ export function SubmissionEditForm({ item, options, busy, submitLabel, onSubmit,
   const keys = Object.keys(init);
   const changedKeys = keys.filter(diff);
   const playersChanged = diff('playersMin') || diff('playersMax');
+  const matchChanged = diff('matchMin') || diff('matchMax');
   const pre = `edit-${item.id}`;
   return (
     <div className="admin-edit" data-testid="edit-form">
@@ -138,6 +139,8 @@ export function FixEditForm({ item, options, busy, submitLabel, onSubmit, onCanc
     playersMin: str(fx.players?.min),
     playersMax: str(fx.players?.max),
     hours: str(fx.hours),
+    matchMin: str(fx.match?.min),
+    matchMax: str(fx.match?.max),
     storeUrl: str(fx.storeUrl),
     title: str(fx.title),
     summary: str(fx.summary),
@@ -171,6 +174,17 @@ export function FixEditForm({ item, options, busy, submitLabel, onSubmit, onCanc
           <span>~</span>
           <input type="number" min="1" max="100" inputMode="numeric" value={f.playersMax} onChange={set('playersMax')} aria-label="고칠 최대 인원" placeholder="최대" />
           <span>명</span>
+        </div>
+      </fieldset>
+      <fieldset className={`field${matchChanged ? ' is-changed' : ''}`}>
+        <legend>
+          한 판 시간 {matchChanged && <span className="changed-tag">수정</span>}
+        </legend>
+        <div className="range-inputs">
+          <input type="number" min="1" max="600" inputMode="numeric" value={f.matchMin} onChange={set('matchMin')} aria-label="고칠 한 판 최소 시간(분)" placeholder="최소" />
+          <span>~</span>
+          <input type="number" min="1" max="600" inputMode="numeric" value={f.matchMax} onChange={set('matchMax')} aria-label="고칠 한 판 최대 시간(분)" placeholder="최대" />
+          <span>분</span>
         </div>
       </fieldset>
       <div className="form-row">

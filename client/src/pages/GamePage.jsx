@@ -104,6 +104,79 @@ function Summary({ game }) {
 }
 
 /** 평균 플레이 시간 값 표시 (출처 구분) */
+/** 한 판 시간 글자: '약 30분' · '약 25~40분' · '약 1~2시간' (서버 matchLength.matchText 와 같음) */
+export function matchText({ min, max }) {
+  const hours = min % 60 === 0 && max % 60 === 0;
+  const v = (n) => (hours ? n / 60 : n);
+  return `약 ${min === max ? v(min) : `${v(min)}~${v(max)}`}${hours ? '시간' : '분'}`;
+}
+
+/** 한 판 시간(판 단위 게임): 회원 제보(관리자 확인) 또는 웹 검색 AI가 찾은 값('AI 추정') */
+function MatchValue({ match, short = false }) {
+  return (
+    <span data-testid="match-length">
+      {matchText(match)}
+      {match.source === 'user' ? (
+        !short && <span className="muted small"> (출처: 사용자 제보 · 관리자 확인)</span>
+      ) : (
+        <>
+          {' '}
+          <span
+            className="pill pill-ai"
+            title={match.live ? 'AI(Google Gemini)가 추정한 값이에요. 틀릴 수 있어요.' : '웹 검색 AI가 공식 안내·위키 등에서 찾은 값이에요. 틀릴 수 있어요.'}
+            data-testid="match-ai"
+          >
+            AI 추정
+          </span>
+        </>
+      )}
+    </span>
+  );
+}
+
+/**
+ * 상세 정보 '한 판 시간' 칸 (Playtime 과 같은 방식)
+ *  - 값이 있으면 그대로
+ *  - 없고 AI에게 물어볼 수 있는 멀티 게임(matchAsk): 로그인했으면 AI에게 물어 채움, 아니면 로그인 안내
+ */
+function MatchCell({ game }) {
+  const { user, ready } = useAuth();
+  const { pathname, search } = useLocation();
+  const [state, setState] = useState({ status: 'idle', match: null });
+  const ask = Boolean(game.matchAsk && !game.matchLength);
+  useEffect(() => {
+    if (!ask || !user) return undefined;
+    let alive = true;
+    setState({ status: 'loading', match: null });
+    api
+      .match(game.id)
+      .then((r) => alive && setState({ status: 'done', match: r.match }))
+      .catch(() => alive && setState({ status: 'done', match: null }));
+    return () => {
+      alive = false;
+    };
+  }, [ask, user, game.id]);
+
+  if (game.matchLength) return <MatchValue match={game.matchLength} />;
+  if (!ask || !ready) return NO_INFO;
+  if (!user) {
+    return (
+      <span className="muted small" data-testid="match-login">
+        <Link to={`/login?next=${encodeURIComponent(pathname + search)}`}>로그인</Link> 후 AI 추정 한 판 시간을 확인할 수 있어요.
+      </span>
+    );
+  }
+  if (state.status !== 'done') {
+    return (
+      <span className="muted small" data-testid="match-loading" aria-live="polite">
+        AI 추정 중…
+      </span>
+    );
+  }
+  // AI도 모르거나 판 게임이 아니라고 하면 '정보 없음'
+  return state.match ? <MatchValue match={state.match} /> : NO_INFO;
+}
+
 function PlaytimeValue({ playtime }) {
   if (playtime.source === 'igdb') {
     // IGDB 이용자들이 기록한 시간 (IGDB의 hastily·normally·completely 를 뜻으로 풀어 씀)
@@ -286,6 +359,8 @@ function GameDetail({ data, options, reload }) {
     ['개발·유통사', byUser('publisher', orNoInfo(game.publisher))],
     ...(fromSteam && game.features?.length ? [['게임 기능 (Steam)', game.features.join(', ')]] : []),
     ...(fromIgdb || fromSteam || fixed.has('releaseDate') ? [['출시일', byUser('releaseDate', orNoInfo(game.releaseDate))]] : []),
+    // 판 단위 게임은 '한 판 시간'을 먼저(친구와 고를 때 더 쓸모 있음)
+    ...(game.matchLength || game.matchAsk ? [['한 판 시간', <MatchCell key={`m-${game.id}`} game={game} />]] : []),
     [
       '평균 플레이 시간',
       <Playtime key={game.id} game={game} />,
@@ -558,7 +633,7 @@ function KeyFacts({ game, options }) {
   );
   const facts = [
     ['추천 인원', players, 'players'],
-    ['플레이 시간', playtime, 'playtime'],
+    game.matchLength ? ['한 판 시간', <MatchValue match={game.matchLength} short />, 'match'] : ['플레이 시간', playtime, 'playtime'],
     ['플랫폼', formatList(game.platforms, game.platformsRaw, options.platforms), 'platforms'],
     ['유료·무료', game.price ? <PriceCell price={game.price} /> : NO_INFO, 'price'],
   ];
@@ -758,7 +833,7 @@ const sorted = (arr) => [...arr].sort();
  * 정보 수정 칸에는 지금 값이 채워져 있고, 바꾼 칸만 보냄(안 바꾼 칸이 '사용자 제보' 값으로 덮이지 않게)
  */
 const PLAYTIME_SOURCE = { igdb: 'IGDB 이용자 기록', rawg: 'RAWG', ai: 'AI 추정', user: '사용자 제보' };
-const FIELD_LABEL = { players: '추천 인원', hours: '플레이 시간', storeUrl: '구매처 추가', title: '제목', summary: '소개', releaseDate: '출시일', publisher: '개발·유통사', platforms: '플랫폼', genres: '장르', removeStores: '구매처 빼기' };
+const FIELD_LABEL = { players: '추천 인원', hours: '플레이 시간', match: '한 판 시간', storeUrl: '구매처 추가', title: '제목', summary: '소개', releaseDate: '출시일', publisher: '개발·유통사', platforms: '플랫폼', genres: '장르', removeStores: '구매처 빼기' };
 
 function ReportBox({ game, options, onChanged }) {
   const { user } = useAuth();
@@ -767,6 +842,8 @@ function ReportBox({ game, options, onChanged }) {
     playersMin: game.recommendedPlayers?.min != null ? String(game.recommendedPlayers.min) : '',
     playersMax: game.recommendedPlayers?.max != null ? String(game.recommendedPlayers.max) : '',
     hours: game.playtime?.hours != null ? String(game.playtime.hours) : '',
+    matchMin: game.matchLength ? String(game.matchLength.min) : '',
+    matchMax: game.matchLength ? String(game.matchLength.max) : '',
     title: game.title ?? '',
     summary: game.summaryKo || game.summary || '',
     releaseDate: game.releaseDate ?? '',
@@ -791,6 +868,7 @@ function ReportBox({ game, options, onChanged }) {
   const changes = () => {
     const out = {};
     if (f.playersMin !== current.playersMin || f.playersMax !== current.playersMax) Object.assign(out, { playersMin: f.playersMin, playersMax: f.playersMax });
+    if ((f.matchMin !== current.matchMin || f.matchMax !== current.matchMax) && (f.matchMin.trim() || f.matchMax.trim())) Object.assign(out, { matchMin: f.matchMin.trim(), matchMax: f.matchMax.trim() });
     for (const k of ['hours', 'title', 'summary', 'releaseDate', 'publisher']) if (f[k].trim() !== current[k].trim() && f[k].trim()) out[k] = f[k].trim();
     for (const k of ['platforms', 'genres']) if (!same(sorted(f[k]), current[k])) out[k] = f[k];
     if (f.storeUrl.trim()) out.storeUrl = f.storeUrl.trim();
@@ -820,7 +898,7 @@ function ReportBox({ game, options, onChanged }) {
 
   // 선택지 순서대로(왼쪽 '지금 정보'와 같은 순서)
   const labelsOf = (vals, opts) => (vals.length ? [...vals].sort((a, b) => (opts?.findIndex((o) => o.value === a) ?? 0) - (opts?.findIndex((o) => o.value === b) ?? 0)).map((v) => opts?.find((o) => o.value === v)?.label || v).join(', ') : NO_INFO);
-  const changed = kind === 'fix' ? Object.keys(changes()).map((k) => (k === 'playersMin' || k === 'playersMax' ? 'players' : k)) : [];
+  const changed = kind === 'fix' ? Object.keys(changes()).map((k) => (k === 'playersMin' || k === 'playersMax' ? 'players' : k === 'matchMin' || k === 'matchMax' ? 'match' : k)) : [];
   const changedNames = [...new Set(changed)].map((k) => FIELD_LABEL[k]).filter(Boolean);
   const isChanged = (k) => changed.includes(k);
   /** 칸 아래 한 줄: 지금 값 · 바꿨으면 '되돌리기' */
@@ -840,6 +918,7 @@ function ReportBox({ game, options, onChanged }) {
   );
   const playersNow = game.recommendedPlayers ? `${formatPlayers(game.recommendedPlayers)}${PARTY_SOURCE[game.recommendedPlayers.source] ? ` (${PARTY_SOURCE[game.recommendedPlayers.source]})` : ''}` : NO_INFO;
   const hoursNow = game.playtime?.hours != null ? `약 ${game.playtime.hours}시간${PLAYTIME_SOURCE[game.playtime.source] ? ` (${PLAYTIME_SOURCE[game.playtime.source]})` : ''}` : NO_INFO;
+  const matchNow = game.matchLength ? `${matchText(game.matchLength)} (${game.matchLength.source === 'user' ? '사용자 제보' : 'AI 추정'})` : NO_INFO;
   const title = kind === 'ended' ? (admin ? '서비스 종료 처리' : '서비스 종료 제보') : admin ? '정보 바로 수정' : '정보 수정 제보';
 
   return (
@@ -883,6 +962,8 @@ function ReportBox({ game, options, onChanged }) {
                 <dd className={isChanged('players') ? 'is-changed' : undefined}>{playersNow}</dd>
                 <dt className={isChanged('hours') ? 'is-changed' : undefined}>플레이 시간</dt>
                 <dd className={isChanged('hours') ? 'is-changed' : undefined}>{hoursNow}</dd>
+                <dt className={isChanged('match') ? 'is-changed' : undefined}>한 판 시간</dt>
+                <dd className={isChanged('match') ? 'is-changed' : undefined}>{matchNow}</dd>
                 <dt className={isChanged('releaseDate') ? 'is-changed' : undefined}>출시일</dt>
                 <dd className={isChanged('releaseDate') ? 'is-changed' : undefined}>{orNoInfo(game.releaseDate)}</dd>
                 <dt className={isChanged('publisher') ? 'is-changed' : undefined}>개발·유통사</dt>
@@ -940,6 +1021,20 @@ function ReportBox({ game, options, onChanged }) {
                       <input type="number" min={1} max={1000} value={f.hours} onChange={set('hours')} />
                     </label>
                     <Now field="hours" keys={['hours']} text={hoursNow} />
+                  </div>
+                  <div className={`report-field${isChanged('match') ? ' is-changed' : ''}`}>
+                    <div className="row2">
+                      <label className="field">
+                        한 판 시간 최소(분)
+                        <input type="number" min={1} max={600} value={f.matchMin} onChange={set('matchMin')} data-testid="report-match-min" />
+                      </label>
+                      <label className="field">
+                        한 판 시간 최대(분)
+                        <input type="number" min={1} max={600} value={f.matchMax} onChange={set('matchMax')} data-testid="report-match-max" />
+                      </label>
+                    </div>
+                    <span className="muted small">롤 한 경기·배그 한 판처럼 판으로 하는 게임만. 한 값이면 최소만 적어도 돼요.</span>
+                    <Now field="match" keys={['matchMin', 'matchMax']} text={matchNow} />
                   </div>
                   <div className={`report-field${f.storeUrl.trim() ? ' is-changed' : ''}`}>
                     <label className="field">

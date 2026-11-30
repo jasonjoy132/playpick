@@ -48,6 +48,7 @@ export const api = {
   game: (id, qs = '') => get(`/api/games/${gid(id)}${qs ? `?${qs}` : ''}`),
   /** 플레이 시간이 없는 게임: AI에게 물어 저장 (로그인 필요) */
   playtime: (id) => request('POST', `/api/games/${gid(id)}/playtime`, {}),
+  match: (id) => request('POST', `/api/games/${gid(id)}/match`, {}), // 상세 AI 한 판 시간(로그인한 회원)
   players: (id) => request('POST', `/api/games/${gid(id)}/players`, {}),
 
   browse: (kind, params = {}) => {

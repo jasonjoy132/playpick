@@ -137,6 +137,18 @@ CREATE TABLE IF NOT EXISTS ai_playtime (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_ai_playtime_created ON ai_playtime(created_at);
+-- 상세 화면에서 로그인한 회원이 열 때 AI에게 물은 한 판 시간(분) (한 게임 한 번만, known 0 = 모름, is_match 0 = 판 게임 아님)
+CREATE TABLE IF NOT EXISTS ai_match (
+  game_id TEXT PRIMARY KEY,
+  known INTEGER NOT NULL,
+  is_match INTEGER NOT NULL,
+  min_minutes INTEGER,
+  max_minutes INTEGER,
+  model TEXT,
+  requested_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_ai_match_created ON ai_match(created_at);
 -- 상세 화면에서 로그인한 회원이 열 때 AI에게 물은 추천 인원 (key = partySize.cacheKey, 한 게임 한 번만, min NULL = AI가 모름)
 CREATE TABLE IF NOT EXISTS ai_players (
   key TEXT PRIMARY KEY,

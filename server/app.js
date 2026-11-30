@@ -25,12 +25,14 @@ import { cleanEvent, createMetrics, isBot } from './services/metrics.js';
 import { createNotifications } from './community/notifications.js';
 import { createRawgPlaytime } from './services/rawgPlaytime.js';
 import { createAiPlaytime, canAskPlaytime } from './services/aiPlaytime.js';
+import { createAiMatch, canAskMatch } from './services/aiMatch.js';
 import { createAiPlayers, canAskPlayers } from './services/aiPlayers.js';
 import { createPartySize } from './services/partySize.js';
 import { createAppStoreProvider } from './providers/appStoreProvider.js';
 import { createGracNew, overlayEntries } from './services/gracNew.js';
 import { createSteamTrailers } from './services/steamTrailer.js';
 import { createPricing, createSteamPrice } from './services/pricing.js';
+import { createMatchLength, matchKey } from './services/matchLength.js';
 import { createSteamGames } from './services/steamGames.js';
 import { rankGames } from './services/ranking.js';
 import { buildProfile, rankForYou, ratingSignal, topGenres, MIN_SIGNALS } from './services/forYou.js';
@@ -104,6 +106,7 @@ export function createApp(config, deps = {}) {
   const appStore = deps.appStore ?? createAppStoreProvider(config.appStore ?? { enabled: config.dataSource === 'live' }, deps);
   // 홈 배경용 Steam 공식 트레일러(영상 파일) — live 모드만
   const pricing = deps.pricing ?? createPricing(config.pricing?.dataFile ?? null);
+  const matchLength = deps.matchLength ?? createMatchLength(config.matchLength?.dataFile ?? null); // 한 판 시간(판 단위 게임)
   // IGDB·게관위에 없는 Steam 게임(미리 받은 파일, 데모 모드에서는 안 씀)
   const steamGames = deps.steamGames ?? createSteamGames(config.dataSource === 'live' ? config.steamGames?.dataFile ?? null : null);
   const steamPrice = deps.steamPrice ?? (config.dataSource === 'live' ? createSteamPrice({ fetchImpl: deps.steamFetch ?? deps.fetchImpl ?? globalThis.fetch }) : null);
@@ -193,6 +196,7 @@ export function createApp(config, deps = {}) {
     eventsIp: createRateLimiter({ limit: 120, windowMs: 60e3 }),
     eventsIpHour: createDbRateLimiter(db, { name: 'events-ip', limit: 1500, windowMs: 60 * 60e3 }), // 서버 여러 대가 함께 셈
     aiPlaytime: createRateLimiter({ limit: 30, windowMs: 60 * 60e3 }), // 회원 한 명이 AI 플레이 시간을 새로 물을 수 있는 수(시간당)
+    aiMatch: createRateLimiter({ limit: 30, windowMs: 60 * 60e3 }), // 회원 한 명이 AI 한 판 시간을 새로 물을 수 있는 수(시간당)
     aiPlayers: createRateLimiter({ limit: 30, windowMs: 60 * 60e3 }), // 회원 한 명이 AI 추천 인원을 새로 물을 수 있는 수(시간당)
     // 검색·상세는 로그인 없이 DeepL 번역(유료·월 한도)과 IGDB·게관위 호출을 부름 → IP 하나가 쏟아붓지 못하게
     // 분당은 메모리(빠름), 시간당은 DB(서버 여러 대가 함께 셈). 학교 와이파이처럼 여럿이 같은 IP여도 넉넉하게
@@ -246,6 +250,7 @@ export function createApp(config, deps = {}) {
   const playersMissing = async (g) =>
     canAskPlayers(g) && 'recommendedPlayers' in g && !g.recommendedPlayers && (await aiPlayers.cached(g)) === undefined;
   const aiPlaytime = deps.aiPlaytime ?? createAiPlaytime(db, config.aiPlaytime ?? {}, { ...deps, log: (m) => console.log(m) });
+  const aiMatch = deps.aiMatch ?? createAiMatch(db, config.aiMatch ?? {}, { ...deps, log: (m) => console.log(m) });
   // IGDB 이용자 기록 플레이 시간은 기록한 사람이 이만큼 이상일 때만 씀(적으면 한두 사람 값에 크게 흔들림)
   const IGDB_TTB_MIN = 3;
   /** 상세용: IGDB 이용자 기록 플레이 시간 (기준 인원 이상일 때만, 아니면 null) */
@@ -326,7 +331,7 @@ const POPULAR_POOL = 200; // 인기 게임 PlayPick·합계 순위를 계산하�
   async function decorate(games, user) {
     const stats = await community.statsAll();
     const wished = user ? await community.wishedIds(user.id) : new Set();
-    return pricing.applyAll(await reports.applyAll(await imageSubs.applyAll(appArt.applyAll(partySize.applyCached(games))))).map(({ submittedById, ...g }) => ({ ...g, userRating: stats.get(g.id) ?? { count: 0, avg: null }, wished: wished.has(g.id) }));
+    return matchLength.applyAll(pricing.applyAll(await reports.applyAll(await imageSubs.applyAll(appArt.applyAll(partySize.applyCached(games)))))).map(({ submittedById, ...g }) => ({ ...g, userRating: stats.get(g.id) ?? { count: 0, avg: null }, wished: wished.has(g.id) }));
   }
 
   /**
@@ -885,6 +890,28 @@ const POPULAR_POOL = 200; // 인기 게임 PlayPick·합계 순위를 계산하�
       return sendJson(res, 200, { playtime: r.hours ? { hours: r.hours, source: 'ai' } : null, status: r.status });
     }
 
+    // 상세 화면 AI 한 판 시간: 로그인한 회원이 한 판 시간 없는 멀티 게임을 열면 그 자리에서 물어 저장(다음부터는 저장된 값)
+    const mtm = p.match(/^\/api\/games\/([^/]+)\/match$/);
+    if (mtm && method === 'POST') {
+      const u = requireUser();
+      let id;
+      try {
+        id = decodeURIComponent(mtm[1]);
+      } catch {
+        throw apiError('BAD_ID', '잘못된 게임 ID입니다.', 400);
+      }
+      const [g] = await decorate([await findGame(id)], u);
+      if (g.matchLength) return sendJson(res, 200, { match: g.matchLength, status: 'known' });
+      if (!canAskMatch(g) || matchLength.has(matchKey(g))) return sendJson(res, 200, { match: null, status: 'none' }); // 파일에서 이미 확인(판 게임 아님·모름)
+      const hit = await aiMatch.cached(g.id);
+      if (hit) return sendJson(res, 200, { match: { ...hit, source: 'ai', live: true }, status: 'known' }); // 예전에 물어 둔 값
+      if (hit === null) return sendJson(res, 200, { match: null, status: 'cached' }); // AI가 모르거나 판 게임 아님
+      if (!aiMatch.enabled) return sendJson(res, 200, { match: null, status: 'off' });
+      if (!(await limits.aiMatch.hit(`m|${u.id}`))) return sendJson(res, 200, { match: null, status: 'limit' });
+      const r = await aiMatch.ask(g, u.id);
+      return sendJson(res, 200, { match: r.match ? { ...r.match, source: 'ai', live: true } : null, status: r.status });
+    }
+
     // 상세 화면 AI 추천 인원: 로그인한 회원이 추천 인원 없는 게임을 열면 그 자리에서 물어 저장(목록·추천에도 1분 안에 반영)
     const plm = p.match(/^\/api\/games\/([^/]+)\/players$/);
     if (plm && method === 'POST') {
@@ -1127,7 +1154,14 @@ const POPULAR_POOL = 200; // 인기 게임 PlayPick·합계 순위를 계산하�
       const playtimeAsk = !playtime && canAskPlaytime(decorated) && aiPlaytime.enabled && await aiPlaytime.cached(decorated.id) === undefined;
       // 추천 인원이 아무 데도 없고 AI에게 아직 안 물어본 게임 → 화면이 따로 물어봄(로그인한 회원만, POST …/players)
       const playersAsk = aiPlayers.enabled && (await playersMissing(decorated));
-      let game = { ...decorated, playtime, playtimeAsk, playersAsk, playtimeAvailable: rawgTimes.size > 0 };
+      // 한 판 시간: 제보·파일에 없으면 예전에 AI에게 물어 둔 값, 그것도 아직이면 화면이 따로 물어봄(로그인한 회원만, POST …/match)
+      let matchAsk = false;
+      if (!decorated.matchLength && canAskMatch(decorated) && !matchLength.has(matchKey(decorated))) {
+        const asked = await aiMatch.cached(decorated.id);
+        if (asked) decorated.matchLength = { ...asked, source: 'ai', live: true };
+        else matchAsk = asked === undefined && aiMatch.enabled;
+      }
+      let game = { ...decorated, playtime, playtimeAsk, playersAsk, matchAsk, playtimeAvailable: rawgTimes.size > 0 };
       // 게임위 전용 게임: App Store에서 같은 앱(제목+개발사 일치)을 찾으면 아이콘·App Store 링크 보완
       // (목록과 같은 미리 받아 둔 아이콘은 decorate 에서 이미 붙음. 확인한 적 없는 게임만 그 자리에서 찾아봄)
       if (game.source === '게임물관리위원회' && !game.imageUrl && !game.isDemo && !appArt.has(game)) {

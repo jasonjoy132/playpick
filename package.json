@@ -24,6 +24,7 @@
     "import:steam": "node scripts/import-steam.mjs",
     "import:status": "node scripts/import-status.mjs",
     "import:players": "node scripts/import-players.mjs",
+    "match:length": "node scripts/match-length.mjs",
     "prefill:ended": "node scripts/prefill-ended.mjs",
     "check:game": "node scripts/check-game.mjs",
     "recheck:grac-igdb": "node scripts/recheck-grac-igdb.mjs",

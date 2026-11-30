@@ -8,6 +8,7 @@ import { storeFromUrl } from '../providers/igdbProvider.js';
 import { validateSourceUrl } from './imageSubmissions.js';
 import { cached } from './cached.js';
 import { PLATFORMS, GENRES } from '../services/taxonomy.js';
+import { MATCH_MAX_MINUTES, matchText, validMinutes } from '../services/matchLength.js';
 
 const PLATFORM_VALUES = new Set(PLATFORMS.filter((p) => !p.hidden).map((p) => p.value));
 const GENRE_VALUES = new Set(GENRES.map((g) => g.value));
@@ -32,7 +33,7 @@ const clean = (v, max, label) => {
 const has = (v) => v != null && v !== '';
 
 /**
- * 정보 수정 제보 값 검증 → { players?, hours?, storeUrl?, title?, summary?, releaseDate?, publisher?, platforms?, genres?, removeStores? }
+ * 정보 수정 제보 값 검증 → { players?, hours?, match?, storeUrl?, title?, summary?, releaseDate?, publisher?, platforms?, genres?, removeStores? }
  * (하나 이상 또는 메모 필요). 플랫폼·장르는 사이트 목록(조건 고르기와 같은 값)에서만
  */
 export function validateFix(input) {
@@ -50,6 +51,13 @@ export function validateFix(input) {
     const h = Number(b.hours);
     if (!Number.isInteger(h) || h < 1 || h > 1000) throw fail('INVALID_REPORT', '플레이 시간은 1~1000 사이의 시간(정수)으로 입력해 주세요.');
     out.hours = h;
+  }
+  // 한 판 시간(분): 판 단위 게임에서 한 경기·한 판에 걸리는 시간. 최대를 비우면 최소와 같게
+  if (has(b.matchMin) || has(b.matchMax)) {
+    const min = Number(has(b.matchMin) ? b.matchMin : b.matchMax);
+    const max = Number(has(b.matchMax) ? b.matchMax : b.matchMin);
+    if (!validMinutes(min, max)) throw fail('INVALID_REPORT', `한 판 시간은 1~${MATCH_MAX_MINUTES}분 사이의 분(정수)으로, 최소가 최대보다 크지 않게 입력해 주세요.`);
+    out.match = { min, max };
   }
   if (has(b.storeUrl)) {
     const s = storeFromUrl(String(b.storeUrl).trim());
@@ -91,6 +99,7 @@ export function validateFix(input) {
 const FIX_FIELDS = [
   ['players', '추천 인원', (f) => (f.players ? `${f.players.min}~${f.players.max}명` : null)],
   ['hours', '플레이 시간', (f) => (f.hours ? `${f.hours}시간` : null)],
+  ['match', '한 판 시간', (f) => (f.match ? matchText(f.match) : null)],
   ['storeUrl', '구매처', (f) => f.storeUrl ?? null],
   ['title', '제목', (f) => f.title ?? null],
   ['summary', '소개', (f) => (f.summary ? (f.summary.length > 40 ? `${f.summary.slice(0, 40)}…` : f.summary) : null)],
@@ -188,6 +197,7 @@ export function createReports(db, { now = () => Date.now() } = {}) {
         const f = JSON.parse(r.payload || '{}');
         if (f.players) o.players = f.players;
         if (f.hours) o.hours = f.hours;
+        if (f.match) o.match = f.match;
         if (f.storeUrl) o.storeUrls = [...new Set([...(o.storeUrls ?? []), f.storeUrl])];
         for (const k of ['title', 'summary', 'releaseDate', 'publisher', 'platforms', 'genres']) if (f[k]) o[k] = f[k];
         if (f.removeStores) o.removeStores = [...new Set([...(o.removeStores ?? []), ...f.removeStores])];
@@ -206,6 +216,7 @@ export function createReports(db, { now = () => Date.now() } = {}) {
     if (o.ended) out = { ...out, userEnded: true, endedSourceUrl: o.endedSourceUrl };
     if (o.players) out = { ...out, recommendedPlayers: { ...o.players, source: 'user' } };
     if (o.hours) out = { ...out, userPlaytime: o.hours };
+    if (o.match) out = { ...out, matchLength: { ...o.match, source: 'user' } };
     if (o.storeUrls) {
       const stores = [...(out.stores || [])];
       for (const url of o.storeUrls) {
@@ -244,7 +255,7 @@ export function createReports(db, { now = () => Date.now() } = {}) {
         sourceUrl = validateSourceUrl(input?.sourceUrl); // 종료 공지 등 근거 필수
       } else {
         payload = validateFix(input);
-        if (!Object.keys(payload).length && !note) throw fail('INVALID_REPORT', '고칠 내용(추천 인원·플레이 시간·구매처·제목·소개·출시일·개발·유통사·플랫폼·장르)이나 설명을 하나 이상 입력해 주세요.');
+        if (!Object.keys(payload).length && !note) throw fail('INVALID_REPORT', '고칠 내용(추천 인원·플레이 시간·한 판 시간·구매처·제목·소개·출시일·개발·유통사·플랫폼·장르)이나 설명을 하나 이상 입력해 주세요.');
         if (has(input?.sourceUrl)) sourceUrl = validateSourceUrl(input.sourceUrl);
       }
       if (!user.isAdmin) {

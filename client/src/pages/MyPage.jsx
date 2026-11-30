@@ -584,7 +584,7 @@ const TYPE_NAME = Object.fromEntries(SUB_TYPES);
 const TYPE_ICON = { game: '🎮', image: '🖼', ended: '⛔', fix: '✏️' };
 const fmtShort = (iso) => new Date(iso).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' });
 const fixText = (f = {}) =>
-  [f.players && `추천 인원 ${f.players.min}~${f.players.max}명`, f.hours && `플레이 시간 ${f.hours}시간`, f.storeUrl && '구매처'].filter(Boolean).join(' · ');
+  [f.players && `추천 인원 ${f.players.min}~${f.players.max}명`, f.hours && `플레이 시간 ${f.hours}시간`, f.match && `한 판 ${f.match.min === f.match.max ? f.match.min : `${f.match.min}~${f.match.max}`}분`, f.storeUrl && '구매처'].filter(Boolean).join(' · ');
 
 /** 정보 수정 제보 한 칸 → 짧은 문구 (긴 값은 이름만) */
 const lineText = (l) => ({ storeUrl: '구매처', summary: '소개', removeStores: '구매처 빼기' })[l.field] ?? `${l.label} ${l.value}`;

@@ -92,6 +92,10 @@ export function getConfig() {
     pricing: {
       dataFile: path.join(root, 'server', 'data', 'price.json'),
     },
+    // 한 판 시간(판 단위 게임). npm run match:length 로 만듦, 서버는 읽기만
+    matchLength: {
+      dataFile: path.join(root, 'server', 'data', 'match-length.json'),
+    },
     rawg: {
       // 키는 npm run prefill:playtime 을 돌릴 때만 필요. 서버는 아래 파일만 읽음
       apiKey: env('RAWG_API_KEY'),
@@ -120,6 +124,13 @@ export function getConfig() {
       model: env('GEMINI_MODEL', 'gemini-flash-lite-latest'),
       live: env('AI_PLAYERS_ASK', 'on') !== 'off',
       dailyLimit: Math.max(int('AI_PLAYERS_DAILY_LIMIT', 300), 0),
+    },
+    // 상세 화면 AI 한 판 시간: 파일에도 제보에도 없는 멀티 게임을 로그인한 회원이 열면 그 자리에서 물어 DB에 저장 (off 로 끔)
+    aiMatch: {
+      apiKey: env('GEMINI_API_KEY'),
+      model: env('GEMINI_MODEL', 'gemini-flash-lite-latest'),
+      live: env('AI_MATCH_LIVE', 'on') !== 'off',
+      dailyLimit: Math.max(int('AI_MATCH_DAILY_LIMIT', 300), 0),
     },
     deepl: {
       apiKey: env('DEEPL_API_KEY'),

@@ -64,11 +64,13 @@ test('서비스 종료·정보 수정 제보, 리뷰 신고 → 관리자 처리
   await fix.getByLabel('추천 인원 최소').fill('2');
   await fix.getByLabel('추천 인원 최대').fill('4');
   await fix.getByLabel('메인 스토리 플레이 시간(시간)').fill('30');
+  await fix.getByLabel('한 판 시간 최소(분)').fill('20');
+  await fix.getByLabel('한 판 시간 최대(분)').fill('30');
   await user.getByTestId('submit-report').click();
   await user.getByTestId('report-done').waitFor();
   await user.goto(`${base}/mypage/submissions`);
   await user.getByTestId('report-row').first().waitFor();
-  assert.match(await user.getByTestId('my-submissions').innerText(), /정보 수정[\s\S]*추천 인원 2~4명 · 플레이 시간 30시간[\s\S]*서비스 종료/);
+  assert.match(await user.getByTestId('my-submissions').innerText(), /정보 수정[\s\S]*추천 인원 2~4명 · 플레이 시간 30시간 · 한 판 시간 약 20~30분[\s\S]*서비스 종료/);
   // 종류로 거르기: 서비스 종료만
   await user.getByTestId('sub-type-ended').click();
   assert.equal(await user.getByTestId('report-row').count(), 1);
@@ -126,6 +128,8 @@ test('서비스 종료·정보 수정 제보, 리뷰 신고 → 관리자 처리
   const detail = await user.getByTestId('game-detail').innerText();
   assert.match(detail, /추천 인원\s*2~4명[\s\S]*사용자 제보/);
   assert.match(detail, /약 30시간[\s\S]*사용자 제보 · 관리자 확인/);
+  assert.match(detail, /한 판 시간\s*약 20~30분 \(출처: 사용자 제보 · 관리자 확인\)/, '판 게임 한 판 시간');
+  assert.match(await user.getByTestId('key-match').innerText(), /한 판 시간\s*약 20~30분/, '핵심 정보도 한 판 시간');
   await user.getByTestId('reviews').waitFor();
   assert.equal(await user.getByTestId('review-item').count(), 0, '숨긴 리뷰는 다른 회원에게 안 보임');
   await writer.goto(`${base}/games/igdb-82`);
