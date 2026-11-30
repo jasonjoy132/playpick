@@ -23,6 +23,25 @@ export function Carousel({ games, options }) {
     if (track && slide) track.scrollTo({ left: slide.offsetLeft - track.offsetLeft, behavior: reduce ? 'auto' : 'smooth' });
   }, [index, reduce]);
 
+  // 손가락으로 밀어 넘기면 점·자동 넘김도 그 장면부터 (스크롤이 멈춘 뒤 가장 가까운 장면)
+  useEffect(() => {
+    const track = trackRef.current;
+    if (!track) return undefined;
+    let timer;
+    const settle = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        const i = Math.round(track.scrollLeft / Math.max(1, track.clientWidth));
+        setIndex((cur) => (i >= 0 && i < count && i !== cur ? i : cur));
+      }, 120);
+    };
+    track.addEventListener('scroll', settle, { passive: true });
+    return () => {
+      clearTimeout(timer);
+      track.removeEventListener('scroll', settle);
+    };
+  }, [count]);
+
   if (!count) return null;
   const go = (d) => setIndex((i) => (i + d + count) % count);
   // 배경은 글자 없는 실제 장면(IGDB 스크린샷)을 먼저, 없으면 아트워크
