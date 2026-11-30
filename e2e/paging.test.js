@@ -82,15 +82,17 @@ test('전체 검색: 개수 표시, 더 보기로 다음 페이지 요청', asyn
   await page.goto(`${base}/results?players=2&platforms=pc&genres=action`);
   const full = page.getByTestId('section-full');
   await full.waitFor();
-  assert.match(await page.getByTestId('result-count').innerText(), /IGDB와 게임물관리위원회 전체에서 찾았어요.*약 60개/);
-  assert.match(await full.getByTestId('count-full').innerText(), /^약 60$/, '제목 옆 개수도 처음부터 정해진 수');
+  assert.match(await page.getByTestId('result-count').innerText(), /IGDB와 게임물관리위원회 전체에서 찾았어요/);
+  // 목록을 먼저 보여 주고 서버가 따로 센 정확한 수(500개까지)로 채움
+  await page.waitForFunction(() => document.querySelector('[data-testid="full-count"]')?.textContent === '60개');
+  assert.match(await full.getByTestId('count-full').innerText(), /^60$/, '제목 옆 개수도 처음부터 정확한 수');
   assert.equal(await full.getByTestId('game-card').count(), 48, '받은 48개를 한 번에(24개씩 나눠 펼치지 않음)');
   assert.equal(await page.getByTestId('section-partial').count(), 0, '모든 조건 일치를 다 보기 전에는 비슷한 게임 없음');
   await page.getByTestId('more-full').dispatchEvent('click'); // 서버에서 다음 페이지
   await page.waitForFunction(() => document.querySelectorAll('[data-testid="section-full"] [data-testid="game-card"]').length === 60);
   assert.equal(await page.getByTestId('more-full').count(), 0, '마지막 페이지면 버튼 없음');
-  assert.match(await full.getByTestId('count-full').innerText(), /^약 60$/, '더 보기로 개수가 늘지 않음');
-  assert.deepEqual(calls, [0, 48]);
+  assert.match(await full.getByTestId('count-full').innerText(), /^60$/, '더 보기로 개수가 늘지 않음');
+  assert.deepEqual(calls, [0, 0, 48], '첫 쪽 · 정확한 개수 세기(500개씩) · 다음 쪽');
   // 모든 조건 일치를 끝까지 다 보면 아래에 '비슷한 게임'(일부 일치 — 인원 모르는 게임위 게임 포함)이 이어짐
   const partial = page.getByTestId('section-partial');
   await partial.waitFor();

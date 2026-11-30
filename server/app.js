@@ -200,6 +200,7 @@ export function createApp(config, deps = {}) {
     searchHour: createDbRateLimiter(db, { name: 'search-ip', limit: 600, windowMs: 60 * 60e3 }),
     detail: createRateLimiter({ limit: 120, windowMs: 60e3 }),
     detailHour: createDbRateLimiter(db, { name: 'detail-ip', limit: 2000, windowMs: 60 * 60e3 }),
+    count: createRateLimiter({ limit: 20, windowMs: 60e3 }), // 추천 목록 정확한 개수(IGDB를 여러 번 부름)
   };
   const tooMany = () => apiError('RATE_LIMIT', '요청이 너무 많아요. 잠시 후 다시 시도해 주세요.', 429);
   // 게관위 새 게임: 하루 한 번 받아 DB에 두고(스토어 근거 + AI 인원), 색인·AI 판단에 덧붙임 (live 모드만)
@@ -363,6 +364,59 @@ const POPULAR_POOL = 200; // 인기 게임 PlayPick·합계 순위를 계산하�
       if (!r.hasMore || matched >= RESULT_PAGE || pos >= 5000) return { games, total, hasMore: r.hasMore && pos < 5000, nextOffset: pos, warning };
     }
     return { games, total, hasMore: true, nextOffset: pos, warning };
+  }
+
+  /**
+   * 추천 목록 '모든 조건 일치' 정확한 개수 — COUNT_CAP개까지는 정확히, 넘으면 { count: COUNT_CAP, plus: true }
+   * IGDB 검색 수는 추천 인원·숨김 게임·유료무료를 다시 판정하기 전 값이라 실제와 달라서, 목록과 같은 판정으로 직접 셈
+   * IGDB 500개씩 최대 COUNT_IGDB_PAGES번, 게관위는 최대 COUNT_GRAC_PAGES번 — 그 안에 못 끝내면 null(모름)
+   */
+  const COUNT_CAP = 500;
+  const COUNT_IGDB_PAGES = 10; // IGDB는 5000번째 뒤로는 못 넘겨 봄
+  const COUNT_GRAC_PAGES = 4;
+  const countCache = new Map();
+  async function countFullMatches(criteria, user) {
+    const key = JSON.stringify(criteria);
+    const hit = countCache.get(key);
+    if (hit && Date.now() - hit.at < 5 * 60e3) return hit.value;
+    const ids = new Set();
+    const add = async (games) => {
+      for (const game of (await decorate(games, user)).filter(listable)) if (evaluateGame(game, criteria).isFullMatch) ids.add(game.id);
+    };
+    const done = (value) => {
+      if (countCache.size > 200) countCache.clear();
+      countCache.set(key, { at: Date.now(), value });
+      return value;
+    };
+    const full = () => ids.size >= COUNT_CAP;
+    // 1) IGDB 전체 검색
+    let offset = 0;
+    for (let i = 0; ; i++) {
+      if (i >= COUNT_IGDB_PAGES) return done({ count: null });
+      const r = await catalog.findMatches(criteria, { offset, limit: COUNT_CAP });
+      if (!r || r.failed) return done({ count: null });
+      await add((await partySize.fill(r.games)).games);
+      if (full()) return done({ count: COUNT_CAP, plus: true });
+      offset += COUNT_CAP;
+      if (!r.hasMore || offset >= 5000) break;
+    }
+    // 2) PlayPick 평가가 있는 게임·플랫폼/장르를 고친 게임·회원 제보·Steam 게임(목록에서 끼워 넣는 것과 같음)
+    await add(uniqueGames([...(await reviewedGames()), ...(await retaggedGames())]));
+    await add([...(await submissions.approvedGames()), ...steamGames.games()]);
+    if (full()) return done({ count: COUNT_CAP, plus: true });
+    // 3) IGDB에 없는 게관위 게임
+    const fixes = await reports.patcher();
+    let goffset = 0;
+    for (let i = 0; ; i++) {
+      if (i >= COUNT_GRAC_PAGES) return done({ count: null });
+      const g = await catalog.gracMatches(criteria, { offset: goffset, limit: COUNT_CAP, keep: listableRaw, patch: fixes.patch, patchKey: fixes.key });
+      if (!g || (g.status && g.status !== 'ready')) return done({ count: null });
+      if (g.items?.length) await add((await partySize.fill(g.items.map((x) => x.game))).games);
+      if (full()) return done({ count: COUNT_CAP, plus: true });
+      if (!g.hasMore) break;
+      goffset = g.nextOffset;
+    }
+    return done({ count: ids.size });
   }
 
   /** AI가 '출시 예정'으로 판단한 게임위 게임 (최근 등급분류 순, 1분 캐시) */
@@ -947,6 +1001,15 @@ const POPULAR_POOL = 200; // 인기 게임 PlayPick·합계 순위를 계산하�
       const partialMatches = found.partialMatches.sort(compareSimilar);
       if (paged?.failed) warnings.unshift(`IGDB 전체 검색에 실패해 (${paged.failed.message}) 인기 게임 후보 안에서만 찾았어요.`);
       return sendJson(res, 200, { meta: meta(), warnings, criteria, paged: false, totalGames: games.length, fullMatches: more ? [] : fullMatches, partialMatches: more ? [] : partialMatches });
+    }
+
+    // 추천 목록 '모든 조건 일치' 정확한 개수(500개까지, 넘으면 500+). 목록을 먼저 보여 준 뒤 화면이 따로 부름
+    if (p === '/api/recommendations/count') {
+      const { criteria, errors } = parseCriteria(Object.fromEntries(url.searchParams));
+      if (errors.length) return sendJson(res, 400, { error: { code: 'INVALID_CRITERIA', message: errors.join(' ') } });
+      if (!user?.isAdmin && !limits.count.hit(ip)) throw tooMany();
+      const r = await timed('정확한 개수', () => countFullMatches(criteria, user)).catch(() => ({ count: null }));
+      return sendJson(res, 200, { count: r.count, plus: !!r.plus, cap: COUNT_CAP });
     }
 
     if (p === '/api/featured') {

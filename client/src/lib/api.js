@@ -44,6 +44,7 @@ export const api = {
   featured: () => get('/api/featured'),
   search: (q) => get(`/api/search?q=${encodeURIComponent(q)}`),
   recommendations: (qs) => get(`/api/recommendations?${qs}`),
+  recommendationsCount: (qs) => get(`/api/recommendations/count?${qs}`), // 모든 조건 일치 정확한 개수(500개까지, 넘으면 plus)
   game: (id, qs = '') => get(`/api/games/${gid(id)}${qs ? `?${qs}` : ''}`),
   /** 플레이 시간이 없는 게임: AI에게 물어 저장 (로그인 필요) */
   playtime: (id) => request('POST', `/api/games/${gid(id)}/playtime`, {}),

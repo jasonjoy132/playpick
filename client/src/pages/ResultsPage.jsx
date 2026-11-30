@@ -64,6 +64,20 @@ function Results({ data, options, qs, criteria }) {
   const [loading, setLoading] = useState(null);
   const [moreError, setMoreError] = useState(null);
   const [fullShown, setFullShown] = usePageState(`${m}:shown-full`, PAGE); // 모든 조건 일치 중 화면에 펼친 개수
+  // 모든 조건 일치 정확한 개수: 목록을 먼저 보여 주고 서버가 따로 셈(500개까지, 넘으면 500+). 실패하면 IGDB 기준 '약 N'
+  const needCount = () => (data.paged && (data.fullMatches.length > 0 || data.hasMoreFull) ? 'loading' : 'skip');
+  const [exact, setExact] = usePageState(`${m}:count`, () => ({ status: needCount() }));
+  useEffect(() => {
+    if (exact.status !== 'loading') return undefined;
+    let alive = true;
+    api
+      .recommendationsCount(qs)
+      .then((r) => alive && setExact(r.count != null ? { status: 'done', count: r.count, plus: r.plus } : { status: 'none' }))
+      .catch(() => alive && setExact({ status: 'none' }));
+    return () => {
+      alive = false;
+    };
+  }, [qs, exact.status]);
   useEffect(() => {
     if (recall(`${m}:data`) === data) return; // 뒤로 가기로 돌아온 같은 데이터면 저장해 둔 상태 그대로
     remember(`${m}:data`, data);
@@ -75,6 +89,7 @@ function Results({ data, options, qs, criteria }) {
     setMore({ full: !!data.hasMoreFull, partial: !!data.hasMorePartial });
     setMoreError(null);
     setFullShown(PAGE);
+    setExact({ status: needCount() });
   }, [data]);
 
   const append = (cur, add) => {
@@ -125,7 +140,14 @@ function Results({ data, options, qs, criteria }) {
   const showSimilar = fullDone && (partial.length > 0 || more.partial);
   // 개수는 처음부터 정해진 숫자만: 끝까지 받기 전에는 '더 보기'로 늘어나는 숫자를 보여 주지 않음
   const similarCount = more.partial ? '' : ` ${partial.length.toLocaleString('ko-KR')}개`;
-  const fullTotal = data.paged ? (n != null ? n : more.full ? null : full.length) : full.length;
+  // 개수 글자: 끝까지 다 받았으면 그 수 · 서버가 센 정확한 수(500+) · 세는 중 · 못 세면 IGDB 기준 '약 N' / '여러 개'
+  const fullCount = !data.paged || !more.full
+    ? { text: full.length.toLocaleString('ko-KR') }
+    : exact.status === 'done'
+      ? { text: exact.plus ? `${exact.count.toLocaleString('ko-KR')}+` : exact.count.toLocaleString('ko-KR') }
+      : exact.status === 'loading'
+        ? { text: null, counting: true }
+        : { text: n != null ? `약 ${n.toLocaleString('ko-KR')}` : null };
   return (
     <div className="results">
       <Warnings warnings={warnings} />
@@ -136,7 +158,8 @@ function Results({ data, options, qs, criteria }) {
           </>
         ) : data.paged ? (
           <>
-            IGDB와 게임물관리위원회 전체에서 찾았어요. 모든 조건에 맞는 게임 <b>{fullTotal != null ? `${n != null ? '약 ' : ''}${fullTotal.toLocaleString('ko-KR')}개` : '여러 개'}</b>(평가 많은 순 · IGDB + PlayPick).
+            IGDB와 게임물관리위원회 전체에서 찾았어요. 모든 조건에 맞는 게임{' '}
+            <b data-testid="full-count">{fullCount.counting ? '세는 중…' : fullCount.text != null ? `${fullCount.text}개` : '여러 개'}</b>(평가 많은 순 · IGDB + PlayPick).
           </>
         ) : (
           <>
@@ -149,7 +172,7 @@ function Results({ data, options, qs, criteria }) {
       {!noFull && (
         <ResultSection
           id="full" title="모든 조건 일치" desc="선택한 조건을 모두 만족하는 게임" items={full}
-          total={fullTotal} approx={data.paged && n != null}
+          totalText={fullCount.text}
           options={options} qs={qs} remote={remote('full')}
           shown={fullShown} setShown={setFullShown}
         />
@@ -158,7 +181,7 @@ function Results({ data, options, qs, criteria }) {
         <ResultSection
           id="partial" title="비슷한 게임"
           desc={`${noFull ? '' : '모든 조건 일치 게임을 다 봤어요. '}일부 조건만 맞는 게임이에요 · ✓ 일치 · ✕ 불일치 · ? 정보 없음`}
-          items={partial} total={more.partial ? null : partial.length}
+          items={partial} totalText={more.partial ? null : partial.length.toLocaleString('ko-KR')}
           options={options} qs={qs} remote={remote('partial')} memo={`${m}:shown-partial`}
         />
       )}
@@ -168,7 +191,7 @@ function Results({ data, options, qs, criteria }) {
 
 const PAGE = 24;
 
-function ResultSection({ id, title, desc, items, total, approx = false, options, qs, emptyText, remote, maxAuto = Infinity, shown: shownProp, setShown: setShownProp, memo }) {
+function ResultSection({ id, title, desc, items, totalText, options, qs, emptyText, remote, maxAuto = Infinity, shown: shownProp, setShown: setShownProp, memo }) {
   const [ownShown, setOwnShown] = usePageState(memo ?? 'results:shown', PAGE);
   // 펼친 개수를 부모가 알아야 하면(모든 조건 일치를 다 봤는지) 부모 상태를 씀
   const shown = shownProp ?? ownShown;
@@ -178,11 +201,10 @@ function ResultSection({ id, title, desc, items, total, approx = false, options,
       <header className="section-head">
         <h2 id={`sec-${id}`}>
           {title}{' '}
-          {/* 정해진 개수만(약 N · N). 끝까지 받기 전에 모르는 개수는 '더 보기'로 늘어나는 숫자 대신 비워 둠 */}
-          {(total != null || !remote) && (
+          {/* 정해진 개수만(N · 500+ · 약 N). 끝까지 받기 전에 모르는 개수는 '더 보기'로 늘어나는 숫자 대신 비워 둠 */}
+          {(totalText != null || !remote) && (
             <span className="count" data-testid={`count-${id}`}>
-              {approx ? '약 ' : ''}
-              {(total ?? items.length).toLocaleString('ko-KR')}
+              {totalText ?? items.length.toLocaleString('ko-KR')}
             </span>
           )}
         </h2>
