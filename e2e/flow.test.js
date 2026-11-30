@@ -474,7 +474,7 @@ test('상단 메뉴: 홈·인기 게임(평가 많은 순·평점 높은 순)·�
   assert.equal(await by.getByRole('tab', { name: '평가 많은 순' }).getAttribute('aria-selected'), 'true');
   assert.equal(await src.getByRole('tab', { name: '종합' }).getAttribute('aria-selected'), 'true', '기본은 종합');
   assert.doesNotMatch(page.url(), /sort=/);
-  await page.getByTestId('browse-grid').getByText(/^종합 \d[\d,]* = 글로벌 [\d,]+ \+ PlayPick [\d,]+$/).first().waitFor();
+  await page.getByTestId('browse-grid').getByText(/^평가 \d[\d,]*개( · 회원 평가 [\d,]+개)?$/).first().waitFor();
   await src.getByRole('tab', { name: 'PlayPick' }).click();
   await page.waitForURL(/sort=playpick/);
   await page.getByTestId('browse-empty').waitFor();

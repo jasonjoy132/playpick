@@ -182,18 +182,20 @@ const RANK_INFO = {
 const n = (v) => Number(v ?? 0).toLocaleString('ko-KR');
 const star = (r) => (r?.avg != null && r.count ? `★${r.avg.toFixed(1)}` : '없음');
 
-/** 카드 아래 한 줄: 지금 순위를 매긴 숫자 */
+/** 카드 아래 한 줄: 지금 순위를 매긴 숫자만 짧게(출처 이름은 맨 아래·상세에서) */
 function rankNote(g, by, sort) {
   const global = g.globalRating?.count ?? 0;
   const mine = g.userRating?.count ?? 0;
+  const members = mine > 0 ? ` · 회원 평가 ${n(mine)}개` : '';
   if (by === 'count') {
-    if (sort === 'playpick') return `PlayPick 평가 ${n(mine)}개`;
-    if (sort === 'total') return `종합 ${n(global + mine)} = 글로벌 ${n(global)} + PlayPick ${n(mine)}`;
-    return global ? `글로벌 평가 ${n(global)}개` : undefined;
+    if (sort === 'playpick') return `회원 평가 ${n(mine)}개`;
+    if (sort === 'total') return `평가 ${n(global + mine)}개${members}`;
+    return global ? `평가 ${n(global)}개` : undefined;
   }
-  if (sort === 'playpick') return `PlayPick ${star(g.userRating)} · 평가 ${n(mine)}개`;
-  if (sort === 'total') return g.totalRating ? `종합 ★${g.totalRating.avg.toFixed(1)} · 글로벌 ${star(g.globalRating)} · PlayPick ${star(g.userRating)}` : undefined;
-  return g.globalRating ? `글로벌 ${star(g.globalRating)} · 평가 ${n(global)}개` : undefined;
+  // 평점 순: 별점은 카드 아래에 이미 있으니 몇 명이 매겼는지만(회원 별점은 카드 별점과 달라 따로)
+  if (sort === 'playpick') return `회원 ${star(g.userRating)} · 회원 평가 ${n(mine)}개`;
+  if (sort === 'total') return g.totalRating ? `평가 ${n(global + mine)}개${members}` : undefined;
+  return g.globalRating ? `평가 ${n(global)}개` : undefined;
 }
 
 export function PopularPage({ options }) {
