@@ -348,8 +348,9 @@ const POPULAR_POOL = 200; // 인기 게임 PlayPick·합계 순위를 계산하�
     let pos = offset;
     let games = [];
     let warning = null;
+    // 한 번에 화면 한 묶음(24개) 넘게 모이면 멈춤 — 적게 모이면 '더 보기' 때 찔끔찔끔 보임
     // 유료·무료는 IGDB 검색으로 못 거르고 받은 뒤 거름 → 더 많이 훑음
-    for (let round = 0; round < (criteria.price ? 4 : 2); round++) {
+    for (let round = 0; round < (criteria.price ? 6 : 3); round++) {
       const r = await catalog.findMatches(criteria, { offset: pos, limit: IGDB_SCAN });
       if (!r || r.failed) return round ? { games, total, hasMore: true, nextOffset: pos, warning } : r;
       if (round === 0) total = r.total;
@@ -359,7 +360,7 @@ const POPULAR_POOL = 200; // 인기 게임 PlayPick·합계 순위를 계산하�
       games = [...games, ...f.games];
       pos += IGDB_SCAN;
       const matched = recommend(criteria.price ? pricing.applyAll(games) : games, criteria).fullMatches.length;
-      if (!r.hasMore || matched >= 12 || pos >= 5000) return { games, total, hasMore: r.hasMore && pos < 5000, nextOffset: pos, warning };
+      if (!r.hasMore || matched >= RESULT_PAGE || pos >= 5000) return { games, total, hasMore: r.hasMore && pos < 5000, nextOffset: pos, warning };
     }
     return { games, total, hasMore: true, nextOffset: pos, warning };
   }

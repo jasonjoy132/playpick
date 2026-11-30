@@ -83,21 +83,21 @@ test('전체 검색: 개수 표시, 더 보기로 다음 페이지 요청', asyn
   const full = page.getByTestId('section-full');
   await full.waitFor();
   assert.match(await page.getByTestId('result-count').innerText(), /IGDB와 게임물관리위원회 전체에서 찾았어요.*약 60개/);
-  assert.equal(await full.getByTestId('game-card').count(), 24);
+  assert.match(await full.getByTestId('count-full').innerText(), /^약 60$/, '제목 옆 개수도 처음부터 정해진 수');
+  assert.equal(await full.getByTestId('game-card').count(), 48, '받은 48개를 한 번에(24개씩 나눠 펼치지 않음)');
   assert.equal(await page.getByTestId('section-partial').count(), 0, '모든 조건 일치를 다 보기 전에는 비슷한 게임 없음');
-  await page.getByTestId('more-full').dispatchEvent('click'); // 받아 둔 48개 중 나머지
-  await page.waitForFunction(() => document.querySelectorAll('[data-testid="section-full"] [data-testid="game-card"]').length === 48);
   await page.getByTestId('more-full').dispatchEvent('click'); // 서버에서 다음 페이지
   await page.waitForFunction(() => document.querySelectorAll('[data-testid="section-full"] [data-testid="game-card"]').length === 60);
   assert.equal(await page.getByTestId('more-full').count(), 0, '마지막 페이지면 버튼 없음');
+  assert.match(await full.getByTestId('count-full').innerText(), /^약 60$/, '더 보기로 개수가 늘지 않음');
   assert.deepEqual(calls, [0, 48]);
   // 모든 조건 일치를 끝까지 다 보면 아래에 '비슷한 게임'(일부 일치 — 인원 모르는 게임위 게임 포함)이 이어짐
   const partial = page.getByTestId('section-partial');
   await partial.waitFor();
   assert.match(await partial.innerText(), /비슷한 게임/);
   assert.equal(await page.getByTestId('section-grac').count(), 0, '따로 된 칸 없음');
-  assert.equal(await partial.getByTestId('game-card').count(), 24);
-  // 스크롤을 끝까지 내리면 '더 보기'가 저절로: 받아 둔 25개 중 나머지 → 서버에서 게임위 다음 페이지
+  assert.equal(await partial.getByTestId('game-card').count(), 25, '받아 둔 25개를 한 번에');
+  // 스크롤을 끝까지 내리면 '더 보기'가 저절로: 서버에서 게임위 다음 페이지
   await page.waitForFunction(() => {
     window.scrollTo(0, document.body.scrollHeight);
     return document.querySelectorAll('[data-testid="section-partial"] [data-testid="game-card"]').length === 31;
@@ -113,10 +113,8 @@ test('인원을 안 고르면 게임위 게임도 모든 조건 일치 — 평�
   const full = page.getByTestId('section-full');
   await full.getByTestId('game-card').first().waitFor();
   const titles = await full.getByTestId('game-card').allInnerTexts();
-  assert.equal(titles.length, 24, '첫 화면 24개');
+  assert.equal(titles.length, 48, '첫 화면에 받은 48개');
   assert.ok(titles.every((t) => !t.includes('국내 테스트 게임')), 'IGDB가 남아 있으면 게임위 게임은 아직');
-  await full.getByTestId('more-full').dispatchEvent('click');
-  await page.waitForFunction(() => document.querySelectorAll('[data-testid="section-full"] [data-testid="game-card"]').length === 48);
   await full.getByTestId('more-full').dispatchEvent('click'); // IGDB 마지막 12개 + 이어서 게임위
   await page.waitForFunction(() => document.querySelectorAll('[data-testid="section-full"] [data-testid="game-card"]').length > 60);
   const after = await full.getByTestId('game-card').allInnerTexts();

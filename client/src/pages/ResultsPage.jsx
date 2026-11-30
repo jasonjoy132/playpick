@@ -120,20 +120,23 @@ function Results({ data, options, qs, criteria }) {
   // '일부 조건 일치'는 모든 조건 일치를 끝까지 다 본 뒤에만 '비슷한 게임'으로 이어서 보여 줌
   // (결과가 많으면 끝에 닿지 않아 묻히지 않고, 적으면 다 본 뒤 자연스럽게 더 볼 수 있음). 0개면 바로 보여 줌
   const noFull = full.length === 0 && !more.full;
-  const fullDone = !more.full && full.length <= fullShown;
+  // 서버에서 이어 받는 목록(paged)은 받은 만큼 다 보여 주므로, 더 받을 게 없으면 다 본 것
+  const fullDone = !more.full && (data.paged || full.length <= fullShown);
   const showSimilar = fullDone && (partial.length > 0 || more.partial);
-  const similarCount = `${partial.length}${more.partial ? '+' : ''}`;
+  // 개수는 처음부터 정해진 숫자만: 끝까지 받기 전에는 '더 보기'로 늘어나는 숫자를 보여 주지 않음
+  const similarCount = more.partial ? '' : ` ${partial.length.toLocaleString('ko-KR')}개`;
+  const fullTotal = data.paged ? (n != null ? n : more.full ? null : full.length) : full.length;
   return (
     <div className="results">
       <Warnings warnings={warnings} />
       <p className="result-count" data-testid="result-count">
         {noFull ? (
           <>
-            모든 조건에 맞는 게임은 없어요. 일부 조건에 맞는 <b>비슷한 게임 {similarCount}개</b>를 보여 드려요.
+            모든 조건에 맞는 게임은 없어요. 일부 조건에 맞는 <b>비슷한 게임{similarCount}</b>을 보여 드려요.
           </>
         ) : data.paged ? (
           <>
-            IGDB와 게임물관리위원회 전체에서 찾았어요. 모든 조건에 맞는 게임 <b>{n != null ? `약 ${n.toLocaleString('ko-KR')}개 이상` : '여러 개'}</b>(평가 많은 순 · IGDB + PlayPick).
+            IGDB와 게임물관리위원회 전체에서 찾았어요. 모든 조건에 맞는 게임 <b>{fullTotal != null ? `${n != null ? '약 ' : ''}${fullTotal.toLocaleString('ko-KR')}개` : '여러 개'}</b>(평가 많은 순 · IGDB + PlayPick).
           </>
         ) : (
           <>
@@ -146,7 +149,7 @@ function Results({ data, options, qs, criteria }) {
       {!noFull && (
         <ResultSection
           id="full" title="모든 조건 일치" desc="선택한 조건을 모두 만족하는 게임" items={full}
-          total={data.paged && n != null ? n : null} totalPlus
+          total={fullTotal} approx={data.paged && n != null}
           options={options} qs={qs} remote={remote('full')}
           shown={fullShown} setShown={setFullShown}
         />
@@ -155,7 +158,8 @@ function Results({ data, options, qs, criteria }) {
         <ResultSection
           id="partial" title="비슷한 게임"
           desc={`${noFull ? '' : '모든 조건 일치 게임을 다 봤어요. '}일부 조건만 맞는 게임이에요 · ✓ 일치 · ✕ 불일치 · ? 정보 없음`}
-          items={partial} options={options} qs={qs} remote={remote('partial')} memo={`${m}:shown-partial`}
+          items={partial} total={more.partial ? null : partial.length}
+          options={options} qs={qs} remote={remote('partial')} memo={`${m}:shown-partial`}
         />
       )}
     </div>
@@ -164,7 +168,7 @@ function Results({ data, options, qs, criteria }) {
 
 const PAGE = 24;
 
-function ResultSection({ id, title, desc, items, total, totalPlus, options, qs, emptyText, remote, maxAuto = Infinity, shown: shownProp, setShown: setShownProp, memo }) {
+function ResultSection({ id, title, desc, items, total, approx = false, options, qs, emptyText, remote, maxAuto = Infinity, shown: shownProp, setShown: setShownProp, memo }) {
   const [ownShown, setOwnShown] = usePageState(memo ?? 'results:shown', PAGE);
   // 펼친 개수를 부모가 알아야 하면(모든 조건 일치를 다 봤는지) 부모 상태를 씀
   const shown = shownProp ?? ownShown;
@@ -173,7 +177,14 @@ function ResultSection({ id, title, desc, items, total, totalPlus, options, qs, 
     <section className="result-section" aria-labelledby={`sec-${id}`} data-testid={`section-${id}`}>
       <header className="section-head">
         <h2 id={`sec-${id}`}>
-          {title} <span className="count">{total != null ? `${total.toLocaleString('ko-KR')}${totalPlus ? '+' : ''}` : `${items.length}${remote?.hasMore ? '+' : ''}`}</span>
+          {title}{' '}
+          {/* 정해진 개수만(약 N · N). 끝까지 받기 전에 모르는 개수는 '더 보기'로 늘어나는 숫자 대신 비워 둠 */}
+          {(total != null || !remote) && (
+            <span className="count" data-testid={`count-${id}`}>
+              {approx ? '약 ' : ''}
+              {(total ?? items.length).toLocaleString('ko-KR')}
+            </span>
+          )}
         </h2>
         <p className="muted">{desc}</p>
       </header>
@@ -182,18 +193,15 @@ function ResultSection({ id, title, desc, items, total, totalPlus, options, qs, 
       ) : (
         <>
           <div className="card-grid">
-            {items.slice(0, shown).map(({ game, evaluation }) => (
+            {/* 서버에서 이어 받는 목록은 받은 게임을 한 번에 다 보여 줌(24개씩 나눠 펼치면 찔끔찔끔 보임) */}
+            {(remote ? items : items.slice(0, shown)).map(({ game, evaluation }) => (
               <GameTile key={game.id} game={game} evaluation={evaluation} options={options} search={qs} />
             ))}
           </div>
           {remote ? (
-            items.length > shown ? (
-              <AutoMore onMore={() => setShown((n) => n + PAGE)} watch={shown} maxAuto={maxAuto} testid={`more-${id}`}>
-                더 보기
-              </AutoMore>
-            ) : remote.hasMore ? (
+            remote.hasMore ? (
               <AutoMore
-                onMore={() => remote.onMore().then(() => setShown((n) => n + PAGE))}
+                onMore={remote.onMore} ahead={1200}
                 busy={remote.loading} error={remote.error} watch={items.length} maxAuto={maxAuto} testid={`more-${id}`}
               >
                 더 보기
