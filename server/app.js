@@ -48,9 +48,6 @@ const MIME = {
   '.webp': 'image/webp',
   '.ico': 'image/x-icon',
   '.json': 'application/json; charset=utf-8',
-  '.txt': 'text/plain; charset=utf-8',
-  '.xml': 'application/xml; charset=utf-8',
-  '.webmanifest': 'application/manifest+json; charset=utf-8',
 };
 const COOKIE = 'pp_session';
 const OAUTH_COOKIE = 'pp_oauth'; // 소셜 로그인 진행 중(state·돌아갈 화면), 10분

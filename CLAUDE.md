@@ -32,9 +32,6 @@
   - 뒤로 가기 복원: 기록 항목마다 키(`history.state.ppKey`)를 붙여 불러온 목록·'더 보기' 상태·스크롤 위치를 메모리에 저장(`lib/pageMemory.js`의 `usePageState`, `useAsync(fn, deps, memo)`). 상세의 '추천 목록으로'는 바로 앞이 그 목록이면 뒤로 가기(`goBackTo`). 새 목록 화면을 만들면 이 둘을 쓰기
   - 디자인: 콘솔 게임 스토어형(PlayStation 디자인 분석 바탕, 흰·검정 + 파랑 하나) + 다크 모드 — **`DESIGN.md`**. 색은 `styles.css`의 토큰(`--bg`, `--surface-2`, `--field` 등)만 쓰기(직접 hex 쓰면 다크 모드에서 깨짐). 헤더 `ThemeToggle.jsx`, 첫 테마는 `client/index.html` 스크립트
 - 테스트: `node:test` 단위(`test/`), Playwright E2E(`e2e/`, 가짜 카탈로그 주입 방식)
-  - CI: GitHub Actions(`.github/workflows/ci.yml`) — push·PR마다 `npm ci` → 빌드 → `npm test` → E2E. 비밀값 없이 돎(`test/repoGuides.test.js`가 설정 확인)
-- 에이전트 공통 지침 `AGENTS.md`(도구 공통, 짧게) + 스킬 `.agents/skills/<이름>/SKILL.md`(지금: `add-api-route` — API 라우트 추가·권한 변경 절차). 명령·파일이 바뀌면 같이 고치기(`test/repoGuides.test.js`)
-- 검색 최적화: `client/public/robots.txt`(회원·관리자 화면·API 막음) · `sitemap.xml`(공개 화면 8개) · `client/index.html`의 JSON-LD(WebSite + 검색 주소). 공개 화면 주소를 바꾸면 사이트맵도(`test/seo.test.js`). 화면은 CSR이라 게임 상세는 사이트맵에 없음
   - 테스트 중에는 `.env`를 읽지 않음(`NODE_TEST_CONTEXT`, `server/config.js`). 테스트 서버는 항상 `dbFile: ':memory:'`
   - E2E의 '더 보기'는 `dispatchEvent('click')`으로 누르기(`click()`은 스크롤해서 자동 불러오기와 겹침)
 - 요구: Node 22+
