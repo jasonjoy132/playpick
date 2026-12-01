@@ -459,7 +459,7 @@ const POPULAR_POOL = 200; // 인기 게임 PlayPick·합계 순위를 계산하�
         const n0 = Date.now();
         try {
           const r = await fetch(`${base}/health`, { signal: AbortSignal.timeout(8000) });
-          net = { status: r.status, ms: Date.now() - n0 };
+          net = { host: new URL(base).host, status: r.status, ms: Date.now() - n0 };
         } catch (e) {
           net = { error: e.name, cause: e.cause?.code || null, ms: Date.now() - n0 };
         }
