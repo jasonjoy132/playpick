@@ -452,38 +452,12 @@ const POPULAR_POOL = 200; // 인기 게임 PlayPick·합계 순위를 계산하�
     // 서버 상태: DB보다 먼저 응답(DB가 멈춰도 서버가 살아 있는지 보임). ?db=1 이면 DB 응답 시간도
     if (p === '/api/health' && method === 'GET') {
       if (url.searchParams.get('db') !== '1') return sendJson(res, 200, { ok: true, ...meta() });
-      // 원격 DB 주소에 직접 fetch(라이브러리 문제인지 네트워크 문제인지 구분, 주소·키는 응답에 안 넣음)
-      let net = null;
-      const base = String(config.turso?.url || '').replace(/^libsql:/, 'https:');
-      if (/^https:/.test(base)) {
-        const n0 = Date.now();
-        try {
-          const r = await fetch(`${base}/health`, { signal: AbortSignal.timeout(8000) });
-          net = { host: new URL(base).host, status: r.status, ms: Date.now() - n0 };
-        } catch (e) {
-          net = { error: e.name, cause: e.cause?.code || null, ms: Date.now() - n0 };
-        }
-        // 라이브러리 없이 질의 한 번(서버 자신의 키 사용, 키는 응답에 안 넣음)
-        const q0 = Date.now();
-        try {
-          const r = await fetch(`${base}/v2/pipeline`, {
-            method: 'POST',
-            headers: { 'content-type': 'application/json', ...(config.turso?.authToken ? { authorization: `Bearer ${config.turso.authToken}` } : {}) },
-            body: JSON.stringify({ requests: [{ type: 'execute', stmt: { sql: 'SELECT 1' } }, { type: 'close' }] }),
-            signal: AbortSignal.timeout(8000),
-          });
-          const text = await r.text();
-          net.query = { status: r.status, ms: Date.now() - q0, body: text.slice(0, 200) };
-        } catch (e) {
-          net.query = { error: e.name, cause: e.cause?.code || null, ms: Date.now() - q0 };
-        }
-      }
       const t0 = Date.now();
       try {
         await db.prepare('SELECT 1 AS ok').get();
-        return sendJson(res, 200, { ok: true, db: { ok: true, ms: Date.now() - t0, remote: Boolean(db.remote) }, net });
+        return sendJson(res, 200, { ok: true, db: { ok: true, ms: Date.now() - t0, remote: Boolean(db.remote) } });
       } catch (e) {
-        return sendJson(res, 503, { ok: false, db: { ok: false, ms: Date.now() - t0, code: e.code || 'DB_ERROR', message: e.code === 'DB_TIMEOUT' ? undefined : String(e.message).slice(0, 120) }, net });
+        return sendJson(res, 503, { ok: false, db: { ok: false, ms: Date.now() - t0, code: e.code || 'DB_ERROR' } });
       }
     }
     if (gracNew) await newGames().catch((e) => console.log(`[grac-new] 읽기 실패: ${e.message}`));

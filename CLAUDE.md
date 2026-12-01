@@ -27,6 +27,8 @@
 - DB: libSQL(`@libsql/client`, SQLite 호환, **비동기**) — 로컬 `.data/playpick.db`, 배포 Turso(`TURSO_DATABASE_URL`·`TURSO_AUTH_TOKEN`), 테스트 `:memory:`. 스키마·열 추가는 `server/db.js`(첫 요청 때 자동 생성·보충)
   - 업로드 사진(프로필 `u…`·제보 표지 `s…`·표지 사진 제보 `p…`)은 DB `images` 표(`avatars.js`). 예전 `.data/avatars` 파일은 로컬에서 읽기 전용으로 보임
   - 승인된 제보 목록 등은 30초 캐시(`community/cached.js`) — 서버리스 인스턴스가 여러 개라도 곧 반영
+  - 원격 DB 요청은 10초 제한(`openDb`의 `timeoutMs`, 넘으면 `DB_TIMEOUT`·로그) — DB가 멈춰도 함수가 60초 매달리지 않게. `/api/health`는 DB보다 먼저 응답, `?db=1`이면 DB 응답 시간(`test/dbHealth.test.js`)
+  - 2026-12-01 Turso DB `playpick`이 키를 붙인 질의에만 응답하지 않아(주소·`/health`는 정상, 코드 문제 아님) 백업 파일로 새 DB `playpick2`(도쿄)를 만들어 옮김. 옛 DB는 지우지 않고 남겨 둠
 - 배포: Vercel — `api/index.js`(서버리스 함수가 `createApp`으로 넘김) + `vercel.json`(API·사진 주소 → 함수, 나머지 → `client/dist`). Vercel이면(`config.vercel`) 캐시 폴더 `/tmp`, IP는 `x-forwarded-for`, 게관위 색인 자동 갱신 끔
 - 화면: React 19 + esbuild(`scripts/build.mjs`, `client/public` 파일은 `client/dist`로 평평하게 복사), 자체 라우터 `client/src/lib/router.jsx`
   - 뒤로 가기 복원: 기록 항목마다 키(`history.state.ppKey`)를 붙여 불러온 목록·'더 보기' 상태·스크롤 위치를 메모리에 저장(`lib/pageMemory.js`의 `usePageState`, `useAsync(fn, deps, memo)`). 상세의 '추천 목록으로'는 바로 앞이 그 목록이면 뒤로 가기(`goBackTo`). 새 목록 화면을 만들면 이 둘을 쓰기
