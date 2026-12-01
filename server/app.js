@@ -449,6 +449,17 @@ const POPULAR_POOL = 200; // 인기 게임 PlayPick·합계 순위를 계산하�
     const method = req.method;
     // 배포(Vercel)는 프록시 뒤라서 실제 접속 IP가 x-forwarded-for 첫 값에 있음 (로컬에서는 이 헤더를 믿지 않음)
     const ip = (config.vercel && String(req.headers['x-forwarded-for'] || '').split(',')[0].trim()) || req.socket.remoteAddress || 'unknown';
+    // 서버 상태: DB보다 먼저 응답(DB가 멈춰도 서버가 살아 있는지 보임). ?db=1 이면 DB 응답 시간도
+    if (p === '/api/health' && method === 'GET') {
+      if (url.searchParams.get('db') !== '1') return sendJson(res, 200, { ok: true, ...meta() });
+      const t0 = Date.now();
+      try {
+        await db.prepare('SELECT 1 AS ok').get();
+        return sendJson(res, 200, { ok: true, db: { ok: true, ms: Date.now() - t0, remote: Boolean(db.remote) } });
+      } catch (e) {
+        return sendJson(res, 503, { ok: false, db: { ok: false, ms: Date.now() - t0, code: e.code || 'DB_ERROR' } });
+      }
+    }
     if (gracNew) await newGames().catch((e) => console.log(`[grac-new] 읽기 실패: ${e.message}`));
     await askedPlayers().catch((e) => console.log(`[ai-players] 읽기 실패: ${e.message}`));
     // Vercel Cron(하루 1번): 게관위 새 게임 수집·판단. Vercel 이 CRON_SECRET 을 Authorization 헤더로 보냄
@@ -937,7 +948,6 @@ const POPULAR_POOL = 200; // 인기 게임 PlayPick·합계 순위를 계산하�
     if (method !== 'GET') throw apiError('NOT_FOUND', '요청한 API를 찾을 수 없습니다.', 404);
 
     // ── 게임 데이터 ──
-    if (p === '/api/health') return sendJson(res, 200, { ok: true, ...meta() });
     if (p === '/api/options') return sendJson(res, 200, { meta: meta(), ...getOptions() });
 
     if (p === '/api/recommendations') {

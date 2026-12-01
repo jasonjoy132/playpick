@@ -293,8 +293,26 @@ const BACKFILL = {
  * @param {string} target  ':memory:' | 파일 경로 | libsql://… (Turso)
  * @param {{ authToken?: string }} [opt]
  */
-export function openDb(target, { authToken } = {}) {
+export function openDb(target, { authToken, timeoutMs = 10_000 } = {}) {
   const remote = /^(libsql|https?|wss?):/.test(target);
+  // 원격 DB가 응답하지 않으면 영원히 기다리지 않고 오류로 (서버리스 함수가 60초 멈추며 화면이 '불러오는 중'에 갇히는 것 막기)
+  const limit = (p, what) => {
+    if (!remote || !timeoutMs) return p;
+    let timer;
+    const t0 = Date.now();
+    return Promise.race([
+      p,
+      new Promise((_, reject) => {
+        timer = setTimeout(() => {
+          console.log(`[db] ${what} ${timeoutMs}ms 안에 응답 없음`);
+          reject(Object.assign(new Error('데이터베이스 응답이 없습니다.'), { code: 'DB_TIMEOUT' }));
+        }, timeoutMs);
+      }),
+    ]).finally(() => {
+      clearTimeout(timer);
+      if (Date.now() - t0 > 3000) console.log(`[db] ${what} 느림 ${Date.now() - t0}ms`);
+    });
+  };
   let url = target;
   if (!remote && target !== ':memory:') {
     const file = target.replace(/^file:/, '');
@@ -305,7 +323,7 @@ export function openDb(target, { authToken } = {}) {
   let ready = null;
   /** 처음 한 번: 표 만들기·나중에 추가된 열 보충 */
   const init = () =>
-    (ready ??= (async () => {
+    (ready ??= limit((async () => {
       if (!remote) await client.execute('PRAGMA foreign_keys = ON');
       if (!remote && target !== ':memory:') await client.execute('PRAGMA journal_mode = WAL');
       await client.executeMultiple(SCHEMA);
@@ -315,14 +333,14 @@ export function openDb(target, { authToken } = {}) {
         await client.execute(`ALTER TABLE ${table} ADD COLUMN ${col} ${type}`);
         if (BACKFILL[`${table}.${col}`]) await client.execute(BACKFILL[`${table}.${col}`]);
       }
-    })().catch((e) => {
+    })(), '표 준비').catch((e) => {
       ready = null; // 실패하면 다음 요청에서 다시 시도
       throw e;
     }));
   const args = (a) => a.map((v) => (v === undefined ? null : v));
   const exec = async (sql, a) => {
     await init();
-    return client.execute({ sql, args: args(a) });
+    return limit(client.execute({ sql, args: args(a) }), String(sql).trim().split(/\s+/).slice(0, 4).join(' '));
   };
   return {
     remote,
@@ -339,7 +357,7 @@ export function openDb(target, { authToken } = {}) {
     /** 여러 문장을 한 번에(트랜잭션). list: [[sql, args?], …] */
     async batch(list) {
       await init();
-      return client.batch(list.map(([sql, a = []]) => ({ sql, args: args(a) })), 'write');
+      return limit(client.batch(list.map(([sql, a = []]) => ({ sql, args: args(a) })), 'write'), 'batch');
     },
     close: () => client.close(),
   };
