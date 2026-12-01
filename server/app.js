@@ -463,6 +463,20 @@ const POPULAR_POOL = 200; // 인기 게임 PlayPick·합계 순위를 계산하�
         } catch (e) {
           net = { error: e.name, cause: e.cause?.code || null, ms: Date.now() - n0 };
         }
+        // 라이브러리 없이 질의 한 번(서버 자신의 키 사용, 키는 응답에 안 넣음)
+        const q0 = Date.now();
+        try {
+          const r = await fetch(`${base}/v2/pipeline`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', ...(config.turso?.authToken ? { authorization: `Bearer ${config.turso.authToken}` } : {}) },
+            body: JSON.stringify({ requests: [{ type: 'execute', stmt: { sql: 'SELECT 1' } }, { type: 'close' }] }),
+            signal: AbortSignal.timeout(8000),
+          });
+          const text = await r.text();
+          net.query = { status: r.status, ms: Date.now() - q0, body: text.slice(0, 200) };
+        } catch (e) {
+          net.query = { error: e.name, cause: e.cause?.code || null, ms: Date.now() - q0 };
+        }
       }
       const t0 = Date.now();
       try {
