@@ -1,0 +1,18 @@
+# 검색엔진 크롤러 방문 규칙 (11주차 검색 최적화)
+# 공개 페이지는 모두 허용, 로그인한 회원만 쓰는 화면·관리자·API는 수집하지 않음
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /admin
+Disallow: /mypage
+Disallow: /wishlist
+Disallow: /for-you
+Disallow: /submit
+Disallow: /login
+Disallow: /signup
+Disallow: /find-id
+Disallow: /find-password
+Disallow: /reset-password
+Disallow: /verify-email
+
+Sitemap: https://playpick-sooty.vercel.app/sitemap.xml

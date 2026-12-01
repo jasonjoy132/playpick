@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- 검색엔진에 알리는 공개 페이지 목록 (robots.txt 의 Sitemap 줄이 가리킴). 화면 주소를 바꾸면 여기와 test/seo.test.js 도 같이 -->
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>https://playpick-sooty.vercel.app/</loc><lastmod>2026-12-01</lastmod><changefreq>daily</changefreq><priority>1.0</priority></url>
+  <url><loc>https://playpick-sooty.vercel.app/popular</loc><lastmod>2026-12-01</lastmod><changefreq>daily</changefreq><priority>0.8</priority></url>
+  <url><loc>https://playpick-sooty.vercel.app/new</loc><lastmod>2026-12-01</lastmod><changefreq>daily</changefreq><priority>0.8</priority></url>
+  <url><loc>https://playpick-sooty.vercel.app/genres</loc><lastmod>2026-12-01</lastmod><changefreq>weekly</changefreq><priority>0.7</priority></url>
+  <url><loc>https://playpick-sooty.vercel.app/hall-of-fame</loc><lastmod>2026-12-01</lastmod><changefreq>weekly</changefreq><priority>0.5</priority></url>
+  <url><loc>https://playpick-sooty.vercel.app/sources</loc><lastmod>2026-12-01</lastmod><changefreq>monthly</changefreq><priority>0.3</priority></url>
+  <url><loc>https://playpick-sooty.vercel.app/privacy</loc><lastmod>2026-12-01</lastmod><changefreq>yearly</changefreq><priority>0.2</priority></url>
+  <url><loc>https://playpick-sooty.vercel.app/terms</loc><lastmod>2026-12-01</lastmod><changefreq>yearly</changefreq><priority>0.2</priority></url>
+</urlset>

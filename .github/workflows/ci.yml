@@ -1,0 +1,44 @@
+# 지속적 통합(CI): main 에 push 하거나 PR 을 열면 GitHub 서버에서 빌드·단위 테스트·E2E 테스트를 자동 실행
+# - 테스트는 .env 를 읽지 않고(NODE_TEST_CONTEXT) 회원 DB 는 메모리(:memory:)라 API 키·비밀값이 필요 없음
+# - 실패하면 GitHub 저장소의 Actions 탭과 커밋 옆 ✗ 표시로 보임. Vercel 배포와는 따로 돎(배포를 막지는 않음)
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: 패키지 설치
+        run: npm ci
+
+      - name: 화면 빌드
+        run: npm run build
+
+      - name: 단위 테스트
+        run: npm test
+
+      - name: E2E 브라우저 설치
+        run: npx playwright install --with-deps chromium
+
+      - name: E2E 테스트
+        run: npm run test:e2e
