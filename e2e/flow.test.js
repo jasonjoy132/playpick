@@ -516,8 +516,9 @@ test('상단 메뉴: 홈·인기 게임(평가 많은 순·평점 높은 순)·�
   assert.equal(await src.getByRole('tab', { name: '종합' }).getAttribute('aria-selected'), 'true', '출처는 그대로');
   await page.getByText(/평가 수만큼 반영해 합친 평균/).waitFor();
 
-  await nav.getByRole('link', { name: '장르별 게임' }).click();
-  await page.waitForURL(/\/genres$/);
+  // 장르별 게임은 메뉴에서 뺐고 주소로는 그대로 열림
+  assert.equal(await nav.getByRole('link', { name: '장르별 게임' }).count(), 0);
+  await page.goto(`${base}/genres`);
   await page.getByRole('navigation', { name: '장르' }).getByRole('link', { name: '퍼즐' }).click();
   await page.waitForURL(/\/genres\/puzzle/);
   await page.getByRole('heading', { name: '퍼즐 게임' }).waitFor();
