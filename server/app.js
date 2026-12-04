@@ -105,7 +105,7 @@ export function createApp(config, deps = {}) {
   const appArt = deps.appArt ?? createAppArt(config.appStore?.artFile ?? null);
   const appStore = deps.appStore ?? createAppStoreProvider(config.appStore ?? { enabled: config.dataSource === 'live' }, deps);
   // 홈 배경용 Steam 공식 트레일러(영상 파일) — live 모드만
-  const pricing = deps.pricing ?? createPricing(config.pricing?.dataFile ?? null);
+  const pricing = deps.pricing ?? createPricing(config.pricing?.dataFile ?? null, { freeIdsFile: config.pricing?.freeIdsFile ?? null });
   const matchLength = deps.matchLength ?? createMatchLength(config.matchLength?.dataFile ?? null); // 한 판 시간(판 단위 게임)
   // IGDB·게관위에 없는 Steam 게임(미리 받은 파일, 데모 모드에서는 안 씀)
   const steamGames = deps.steamGames ?? createSteamGames(config.dataSource === 'live' ? config.steamGames?.dataFile ?? null : null);
@@ -349,15 +349,22 @@ const POPULAR_POOL = 200; // 인기 게임 PlayPick·합계 순위를 계산하�
     }
   }
 
+  /**
+   * '무료' 조건: IGDB에는 유료·무료 조건이 없어서, 무료로 확인된 인기 게임 번호(최대 3천 개)를 IGDB에 같이 넘겨 처음부터 무료 게임만 받음
+   * (번호 파일이 없으면 null → 예전처럼 받은 뒤 거름). '유료'는 게임 대부분이 유료라 받은 뒤 걸러도 금방 모임
+   */
+  const onlyIdsFor = (criteria) => (criteria.price === 'free' ? pricing.popularFreeIds?.() ?? null : null);
+
   async function igdbRounds(criteria, offset) {
+    const onlyIds = onlyIdsFor(criteria);
     let total = null;
     let pos = offset;
     let games = [];
     let warning = null;
     // 한 번에 화면 한 묶음(24개) 넘게 모이면 멈춤 — 적게 모이면 '더 보기' 때 찔끔찔끔 보임
     // 유료·무료는 IGDB 검색으로 못 거르고 받은 뒤 거름 → 더 많이 훑음
-    for (let round = 0; round < (criteria.price ? 6 : 3); round++) {
-      const r = await catalog.findMatches(criteria, { offset: pos, limit: IGDB_SCAN });
+    for (let round = 0; round < (criteria.price && !onlyIds ? 6 : 3); round++) {
+      const r = await catalog.findMatches(criteria, { offset: pos, limit: IGDB_SCAN, ...(onlyIds && { onlyIds }) });
       if (!r || r.failed) return round ? { games, total, hasMore: true, nextOffset: pos, warning } : r;
       if (round === 0) total = r.total;
       const f = await partySize.fill(r.games, round ? { waitMs: 3000 } : undefined);
@@ -394,11 +401,12 @@ const POPULAR_POOL = 200; // 인기 게임 PlayPick·합계 순위를 계산하�
       return value;
     };
     const full = () => ids.size >= COUNT_CAP;
-    // 1) IGDB 전체 검색
+    // 1) IGDB 전체 검색 (목록과 같게 '무료'는 무료 인기 게임 번호 안에서)
+    const onlyIds = onlyIdsFor(criteria);
     let offset = 0;
     for (let i = 0; ; i++) {
       if (i >= COUNT_IGDB_PAGES) return done({ count: null });
-      const r = await catalog.findMatches(criteria, { offset, limit: COUNT_CAP });
+      const r = await catalog.findMatches(criteria, { offset, limit: COUNT_CAP, ...(onlyIds && { onlyIds }) });
       if (!r || r.failed) return done({ count: null });
       await add((await partySize.fill(r.games)).games);
       if (full()) return done({ count: COUNT_CAP, plus: true });

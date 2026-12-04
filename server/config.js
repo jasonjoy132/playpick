@@ -91,6 +91,8 @@ export function getConfig() {
     },
     pricing: {
       dataFile: path.join(root, 'server', 'data', 'price.json'),
+      // 무료 IGDB 게임 중 평가 많은 순 번호(npm run prefill:price -- --only free-ids) — 추천 '무료' 조건을 IGDB에 처음부터 물을 때
+      freeIdsFile: path.join(root, 'server', 'data', 'price-free-ids.json'),
     },
     // 한 판 시간(판 단위 게임). npm run match:length 로 만듦, 서버는 읽기만
     matchLength: {

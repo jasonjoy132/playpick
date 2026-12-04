@@ -48,7 +48,7 @@ export const appStoreId = (url) => String(url ?? '').match(/\/id(\d+)/)?.[1] ?? 
  * @param {string|null} file 저장 파일(null 이면 메모리만 — 테스트용)
  * @param {{ entries?: Record<string, object>, now?: () => number }} opt
  */
-export function createPricing(file, { entries = {}, now = () => Date.now() } = {}) {
+export function createPricing(file, { entries = {}, now = () => Date.now(), freeIdsFile = null, freeIds: givenFreeIds = null } = {}) {
   let map = new Map(Object.entries(entries));
   let mtime = 0;
   let lastCheck = 0;
@@ -80,12 +80,53 @@ export function createPricing(file, { entries = {}, now = () => Date.now() } = {
     return e && typeof e.free === 'boolean' && SOURCES.has(e.source) ? { free: e.free, source: e.source } : null;
   }
 
+  /** 무료로 확인된 IGDB 게임 번호(파일이 바뀔 때만 다시 만듦) — 추천 검색에서 IGDB에 처음부터 무료 게임만 묻기 */
+  let freeIds = null;
+  let freeFor = null;
+  function freeIgdbIds() {
+    fresh();
+    if (freeFor === map) return freeIds;
+    freeIds = [];
+    for (const [k, e] of map) {
+      const n = /^igdb-(\d+)$/.exec(k)?.[1];
+      if (n && e?.free === true && SOURCES.has(e.source)) freeIds.push(Number(n));
+    }
+    freeIds.sort((a, b) => a - b);
+    freeFor = map;
+    return freeIds;
+  }
+
+  /** 인기 무료 게임 번호 파일 { ids: [평가 많은 순] } — 30초마다 바뀌었는지 확인 */
+  let popular = givenFreeIds;
+  let popMtime = 0;
+  let popCheck = 0;
+  function popularFreeIds() {
+    if (freeIdsFile && (popular == null || now() - popCheck >= RELOAD_MS)) {
+      popCheck = now();
+      try {
+        const m = fs.statSync(freeIdsFile).mtimeMs;
+        if (m !== popMtime) {
+          popular = JSON.parse(fs.readFileSync(freeIdsFile, 'utf8')).ids ?? null;
+          popMtime = m;
+        }
+      } catch {
+        /* 없으면 그대로 */
+      }
+    }
+    if (!popular?.length) return null;
+    fresh();
+    // 그사이 유료로 바뀐 게임은 빼기
+    return popular.filter((n) => map.get(`igdb-${n}`)?.free === true);
+  }
+
   return {
+    popularFreeIds,
     get size() {
       fresh();
       return map.size;
     },
     get,
+    freeIgdbIds,
     /** 목록·상세에 `price` 붙이기 (이미 있으면 그대로) */
     applyAll(games) {
       return games.map((g) => {

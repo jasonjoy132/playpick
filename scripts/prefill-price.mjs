@@ -6,6 +6,8 @@
 //   npm run prefill:price -- --only steam    steam | appstore | ai 하나만
 //   npm run prefill:price -- --only steam-list [--dry] [--recheck]  Steam 상점 목록 전체(가격 포함, 약 7만 개·30분, .cache/steam-prices.json 에 7일 저장)를
 //                                            IGDB의 Steam 번호와 맞춰 한 번에 저장('Steam 기준'). AI 값과 다르면 Steam 값으로 바꿈
+//   npm run prefill:price -- --only free-ids [--dry]  무료로 저장된 IGDB 게임 중 평가 많은 순 3천 개 번호 → server/data/price-free-ids.json
+//                                            (추천 '무료' 조건을 IGDB에 처음부터 묻는 데 씀. price.json 을 바꾼 뒤 다시 실행)
 //   npm run prefill:price -- --pages 10      후보 목록 깊이(목록마다 50개씩 N쪽, 기본 4쪽 = 200위)
 //   npm run prefill:price -- --limit 300     Steam·AI 확인 게임 수 상한(기본 1000)
 //   npm run prefill:price -- --recheck       이미 확인한 게임도 다시 (가격 정책이 바뀌었을 때)
@@ -83,6 +85,32 @@ if (IMPORT) {
   if (DRY) console.log('--dry: 저장하지 않았어요.');
   else store.save();
   console.log(`합계 무료 ${total.free}, 유료 ${total.paid}, 모름 ${total.unknown}`);
+  process.exit(0);
+}
+// 무료 IGDB 게임 → 평가 많은 순 번호 (IGDB가 한 번에 받는 번호 수 한계로 3천 개까지)
+if (ONLY === 'free-ids') {
+  const FREE_IDS_MAX = 3000;
+  const igdb = createIgdbProvider(config.igdb);
+  if (!igdb.configured) {
+    console.log('IGDB 키가 없어 할 수 없어요(.env 의 IGDB_CLIENT_ID·IGDB_CLIENT_SECRET).');
+    process.exit(1);
+  }
+  const all = store.freeIgdbIds();
+  const rated = [];
+  for (let i = 0; i < all.length; i += 500) {
+    const rows = await igdb.query('games', `fields id,total_rating_count; where id = (${all.slice(i, i + 500).join(',')}) & total_rating_count > 0; limit 500;`);
+    rated.push(...rows);
+    process.stdout.write(`확인 ${Math.min(i + 500, all.length)}/${all.length}, 평가 있는 게임 ${rated.length}`);
+  }
+  rated.sort((a, b) => b.total_rating_count - a.total_rating_count || a.id - b.id);
+  const ids = rated.slice(0, FREE_IDS_MAX).map((r) => r.id);
+  console.log(`
+무료 ${all.length}개 중 평가 있는 게임 ${rated.length}개 → 위 ${ids.length}개 저장${DRY ? '(--dry: 저장 안 함)' : ''}`);
+  if (!DRY) {
+    const file = config.pricing.freeIdsFile;
+    fs.writeFileSync(`${file}.tmp`, JSON.stringify({ date: new Date().toISOString().slice(0, 10), ids }));
+    fs.renameSync(`${file}.tmp`, file);
+  }
   process.exit(0);
 }
 // Steam 상점 목록 전체(가격 포함) → IGDB가 Steam 번호로 아는 게임 모두

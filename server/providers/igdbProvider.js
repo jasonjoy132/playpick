@@ -542,7 +542,7 @@ export function createIgdbProvider(cfg, { fetchImpl = globalThis.fetch, now = ()
      * IGDB 전체에서 조건(장르·플랫폼·인원)을 모두 만족하는 게임을 인기순으로 페이지 단위 조회
      * 후보를 미리 받아 두지 않고, 필터를 IGDB 쪽에서 적용해 전체 DB를 대상으로 찾음
      */
-    async findMatches(criteria, { offset = 0, limit = 24 } = {}) {
+    async findMatches(criteria, { offset = 0, limit = 24, onlyIds = null } = {}) {
       const maps = await getIdMaps();
       const ids = (values, map) => [...new Set(values.flatMap((v) => map[v] || []))];
       const where = [...MAIN_ONLY];
@@ -554,8 +554,13 @@ export function createIgdbProvider(cfg, { fetchImpl = globalThis.fetch, now = ()
       if (p.length) where.push(`platforms = (${p.join(',')})`);
       const pw = playersWhere(criteria.players);
       if (pw) where.push(pw);
+      // 이 번호들 안에서만 (유료·무료처럼 IGDB에 없는 조건을 우리 파일로 미리 고른 게임)
+      if (onlyIds) {
+        if (!onlyIds.length) return { games: [], total: 0, hasMore: false };
+        where.push(`id = (${onlyIds.join(',')})`);
+      }
       const w = where.join(' & ');
-      const key = JSON.stringify(['find', w, offset, limit]);
+      const key = JSON.stringify(['find', onlyIds ? w.replace(/id = \([\d,]+\)/, `ids:${onlyIds.length}:${onlyIds[0]}:${onlyIds.at(-1)}`) : w, offset, limit]);
       const hit = cache.get(key);
       if (hit && now() - hit.at < cacheTtlSec * 1000) return hit.value;
       const [rows, total] = await Promise.all([
