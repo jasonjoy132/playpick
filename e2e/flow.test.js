@@ -569,6 +569,43 @@ test('검색: IGDB 결과가 있으면 같은 게임의 게임위 항목은 보�
   }
 });
 
+test('검색 결과 정렬: 기본 평가 많은 순, 평가 순·평점 순 버튼(다시 누르면 적은/낮은 순), 주소에 남음', async () => {
+  const g = (id, name, rating, count) => ({ id, name, total_rating: rating, total_rating_count: count, platforms: [{ id: 6, name: 'PC (Microsoft Windows)' }], genres: [{ id: 10, name: 'Racing' }] });
+  const games = [g(1, 'Zoom Racer One', 60, 900), g(2, 'Zoom Racer Two', 95, 200), g(3, 'Zoom Racer Three', 80, 3000)];
+  const reply = (b) => ({ ok: true, status: 200, json: async () => b, text: async () => b });
+  const fetchImpl = async (url) => {
+    const u = String(url);
+    if (u.includes('grac.or.kr')) return reply('<result><tcount>0</tcount><pageno>1</pageno></result>');
+    if (u.includes('oauth2/token')) return reply({ access_token: 't', expires_in: 3600 });
+    if (u.endsWith('/games')) return reply(games);
+    throw new Error(u);
+  };
+  const live = createApp({ ...getConfig(), dataSource: 'live', dbFile: ':memory:', igdb: { clientId: 'id', clientSecret: 's' }, deepl: {}, rawg: {} }, { fetchImpl });
+  await new Promise((r) => live.listen(0, r));
+  const page = await browser.newPage();
+  const titles = async () => (await page.getByTestId('game-card').allTextContents()).map((x) => x.match(/Zoom Racer (One|Two|Three)/)[1]);
+  try {
+    await page.goto(`http://127.0.0.1:${live.address().port}/search?q=${encodeURIComponent('Zoom Racer')}`);
+    await page.getByTestId('result-count').waitFor();
+    const tabs = page.getByRole('tablist', { name: '정렬' });
+    assert.equal(await tabs.getByRole('tab', { name: '평가 많은 순' }).getAttribute('aria-selected'), 'true');
+    assert.deepEqual(await titles(), ['Three', 'One', 'Two'], '평가 많은 순');
+    await tabs.getByRole('tab', { name: '평가 많은 순' }).click();
+    await page.waitForURL(/order=count_asc/);
+    assert.deepEqual(await titles(), ['Two', 'One', 'Three'], '평가 적은 순');
+    await tabs.getByRole('tab', { name: '평점 높은 순' }).click();
+    await page.waitForURL(/order=rating(?!_asc)/);
+    assert.deepEqual(await titles(), ['Two', 'Three', 'One'], '평점 높은 순');
+    await tabs.getByRole('tab', { name: '평점 높은 순' }).click();
+    await page.waitForURL(/order=rating_asc/);
+    assert.deepEqual(await titles(), ['One', 'Three', 'Two'], '평점 낮은 순');
+    assert.match(page.url(), /q=Zoom%20Racer/, '검색어는 그대로');
+  } finally {
+    await page.close();
+    live.close();
+  }
+});
+
 test('게임위 전용 게임 상세: App Store에서 같은 앱을 찾으면 아이콘·App Store 링크 표시', async () => {
   const grac = `<result><tcount>1</tcount><pageno>1</pageno><item><rateno>SC-OM-1</rateno><rateddate>2026-10-28</rateddate><gametitle>하루 한 판 퍼즐</gametitle><entname>하루하늘</entname><givenrate>전체이용가</givenrate><genre>퍼즐</genre><platform>모바일 게임</platform><cancelstatus>False</cancelstatus></item></result>`;
   const app = { trackName: '하루 한 판 퍼즐', artistName: '하루하늘', artworkUrl512: 'https://is1-ssl.mzstatic.com/x/512x512bb.jpg', trackViewUrl: 'https://apps.apple.com/kr/app/id1' };
