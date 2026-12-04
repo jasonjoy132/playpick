@@ -367,6 +367,35 @@ test('홈: Steam 공식 트레일러가 있으면 YouTube 대신 <video>로 바�
   }
 });
 
+test('추천 목록 정렬: 평가 순·평점 순 두 버튼, 다시 누르면 적은/낮은 순 — 주소에 남고 요청에 붙음', async () => {
+  const page = await browser.newPage();
+  const seen = [];
+  page.on('request', (r) => r.url().includes('/api/recommendations?') && seen.push(r.url()));
+  await page.goto(`${base}/results?platforms=pc`);
+  await page.getByTestId('result-count').waitFor();
+  const tabs = page.getByRole('tablist', { name: '정렬' });
+  assert.equal(await tabs.getByRole('tab').count(), 2);
+  assert.equal(await tabs.getByRole('tab', { name: '평가 많은 순' }).getAttribute('aria-selected'), 'true', '기본은 평가 많은 순');
+  await tabs.getByRole('tab', { name: '평점 높은 순' }).click();
+  await page.waitForURL(/order=rating(?!_asc)/);
+  await page.getByTestId('result-count').waitFor();
+  assert.ok(seen.some((u) => /order=rating/.test(u)), '서버에 정렬을 보냄');
+  assert.equal(await tabs.getByRole('tab', { name: '평점 높은 순' }).getAttribute('aria-selected'), 'true');
+  await tabs.getByRole('tab', { name: '평점 높은 순' }).click();
+  await page.waitForURL(/order=rating_asc/);
+  assert.equal(await tabs.getByRole('tab', { name: '평점 낮은 순' }).getAttribute('aria-selected'), 'true');
+  await tabs.getByRole('tab', { name: '평가 많은 순' }).click();
+  await page.waitForURL((u) => !/order=/.test(u.search), { timeout: 5000 });
+  await tabs.getByRole('tab', { name: '평가 많은 순' }).click();
+  await page.waitForURL(/order=count_asc/);
+  assert.equal(await tabs.getByRole('tab', { name: '평가 적은 순' }).getAttribute('aria-selected'), 'true');
+  await page.getByTestId('result-count').waitFor();
+  assert.ok(seen.some((u) => /order=count_asc/.test(u)));
+  await tabs.getByRole('tab', { name: '평가 적은 순' }).click();
+  await page.waitForURL((u) => !/order=/.test(u.search));
+  await page.close();
+});
+
 test('결과가 많으면 24개씩 더 보기', async () => {
   const page = await browser.newPage();
   const many = Array.from({ length: 30 }, (_, i) => ({

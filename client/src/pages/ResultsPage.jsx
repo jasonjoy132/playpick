@@ -3,7 +3,7 @@ import { api } from '../lib/api.js';
 import { useDocumentTitle } from '../lib/useDocumentTitle.js';
 import { useAsync } from '../lib/useAsync.js';
 import { recall, remember, usePageState } from '../lib/pageMemory.js';
-import { useLocation } from '../lib/router.jsx';
+import { navigate, useLocation } from '../lib/router.jsx';
 import { useFinder } from '../lib/finder.jsx';
 import { criteriaFromSearch, criteriaToSearch, hasAnyCriteria } from '../lib/criteria.js';
 import { criteriaLabels } from '../lib/format.js';
@@ -13,11 +13,39 @@ import { EmptyState, ErrorState, SkeletonGrid, Warnings } from '../components/St
 import { RecFeedback } from '../components/RecFeedback.jsx';
 import { track } from '../lib/track.js';
 
+// 정렬 버튼 두 개: 평가 순·평점 순. 처음 누르면 많은/높은 순(↑), 고른 버튼을 다시 누르면 적은/낮은 순(↓)
+// 고른 버튼은 전체 이름(평가 많은 순 등) + 화살표, 안 고른 버튼은 짧게. 기본은 평가 많은 순(주소에 order 없음)
+const SORTS = [
+  { key: 'count', label: '평가 순', desc: '평가 많은 순', asc: '평가 적은 순' },
+  { key: 'rating', label: '평점 순', desc: '평점 높은 순', asc: '평점 낮은 순' },
+];
+const ORDERS = ['count', 'count_asc', 'rating', 'rating_asc'];
+const ORDER_NOTE = {
+  count: '평가 많은 순 · IGDB + PlayPick',
+  count_asc: '평가 적은 순 · 평가 없는 게임은 맨 뒤',
+  rating: '평점 높은 순 · 평가 50개 이상 먼저',
+  rating_asc: '평점 낮은 순 · 평가 50개 이상 먼저',
+};
+
+function SortArrow({ up }) {
+  return (
+    <svg className={`sort-arrow${up ? ' is-up' : ''}`} width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M8 3v10M4 9l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
 export function ResultsPage({ options }) {
   const { search } = useLocation();
   const { openFinder } = useFinder();
   const criteria = criteriaFromSearch(search);
-  const qs = criteriaToSearch(criteria);
+  const order = ORDERS.find((o) => o === new URLSearchParams(search).get('order')) ?? 'count';
+  const asc = order.endsWith('_asc');
+  const sortKey = order.replace('_asc', '');
+  const withOrder = (o) => (o === 'count' ? criteriaToSearch(criteria) : `${criteriaToSearch(criteria)}&order=${o}`);
+  // 정렬도 주소에 남겨 뒤로 가기·상세에서 돌아올 때 그대로
+  const qs = withOrder(order);
+  const goOrder = (o) => navigate(`/results?${withOrder(o)}`, { replace: true });
   const { status, data, error, retry } = useAsync(
     () => (hasAnyCriteria(criteria) ? api.recommendations(qs) : Promise.resolve(null)),
     [qs],
@@ -43,16 +71,38 @@ export function ResultsPage({ options }) {
             조건 변경
           </button>
         </div>
+        <div className="tabs tabs-sub results-sort" role="tablist" aria-label="정렬">
+          {SORTS.map((o) => {
+            const on = sortKey === o.key;
+            const low = on && asc; // 지금 적은/낮은 순
+            const now = low ? o.asc : o.desc;
+            return (
+              <button
+                key={o.key}
+                type="button"
+                role="tab"
+                aria-selected={on}
+                className={on ? 'is-on' : ''}
+                aria-label={on ? now : o.desc}
+                title={on ? `${now} · 다시 누르면 ${low ? o.desc : o.asc}` : o.desc}
+                onClick={() => goOrder(on ? (asc ? o.key : `${o.key}_asc`) : o.key)}
+              >
+                {on ? now : o.label}
+                {on && <SortArrow up={!low} />}
+              </button>
+            );
+          })}
+        </div>
       </section>
 
       {status === 'loading' && <SkeletonGrid message="조건에 맞는 게임을 찾는 중이에요…" />}
       {status === 'error' && <ErrorState error={error} onRetry={retry} editCriteria={criteria} />}
-      {status === 'success' && <Results data={data} options={options} qs={qs} criteria={criteria} />}
+      {status === 'success' && <Results data={data} options={options} qs={qs} criteria={criteria} order={order} />}
     </>
   );
 }
 
-function Results({ data, options, qs, criteria }) {
+function Results({ data, options, qs, criteria, order }) {
   const { totalGames, warnings = [] } = data;
   // IGDB 전체 검색 + IGDB에 없는 게임위 게임을 한 목록으로(평가 수 합계 순, PlayPick 평가 없는 게관위 게임은 IGDB 뒤). '더 보기'는 섹션별로 서버에서 이어 받음
   // 더 불러온 목록·위치는 기록 항목에 저장 → 상세를 보고 뒤로 오면 떠나기 전 그대로
@@ -159,7 +209,7 @@ function Results({ data, options, qs, criteria }) {
         ) : data.paged ? (
           <>
             IGDB와 게임물관리위원회 전체에서 찾았어요. 모든 조건에 맞는 게임{' '}
-            <b data-testid="full-count">{fullCount.counting ? '세는 중…' : fullCount.text != null ? `${fullCount.text}개` : '여러 개'}</b>(평가 많은 순 · IGDB + PlayPick).
+            <b data-testid="full-count">{fullCount.counting ? '세는 중…' : fullCount.text != null ? `${fullCount.text}개` : '여러 개'}</b>({ORDER_NOTE[order]}).
           </>
         ) : (
           <>

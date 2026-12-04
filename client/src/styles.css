@@ -2142,3 +2142,10 @@ h1, h2, h3, .tile-title { text-wrap: balance; }
 .report-modal .report-more > fieldset { margin-top: 6px; }
 .report-store-name { white-space: nowrap; font-weight: 600; }
 .report-store-url { min-width: 0; overflow-wrap: anywhere; }
+
+/* 추천 목록 정렬: 평가 순·평점 순, 고른 버튼에 방향 화살표 (다시 누르면 반대로) */
+.page-head > .results-sort { margin-top: 4px; }
+.results-sort button { display: inline-flex; align-items: center; gap: 4px; }
+.sort-arrow { flex-shrink: 0; transition: transform 200ms var(--ease-out, ease-out); }
+.sort-arrow.is-up { transform: rotate(180deg); }
+@media (prefers-reduced-motion: reduce) { .sort-arrow { transition: none; } }

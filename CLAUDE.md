@@ -5,6 +5,8 @@
 추천 목록: **모든 조건 일치**를 먼저 보여 주고, 그걸 끝까지 다 본 뒤(서버에 더 없고 다 펼쳤을 때)에만 아래에 일부 조건 일치를 '비슷한 게임'으로 이어 보여 줌. 0개면 바로 '비슷한 게임' (`ResultsPage.jsx`의 `showSimilar`). 그래서 서버는 IGDB에 더 있으면 '비슷한 게임' 후보(`listGames`)·게관위 게임을 기다리지 않고(캐시만 데움) IGDB가 끝나는 응답에 붙임(첫 화면 속도)
 추천 목록 순서(`app.js` `/api/recommendations`, `recommend.js`의 `popularity`·`mergeByPopularity`): **IGDB·게관위·회원 제보 게임을 한 줄로, 점수 = IGDB 평가 수 + PlayPick 평가 수 큰 순**(같으면 IGDB 먼저). IGDB는 받은 순서(평가 많은 순) 그대로, PlayPick 평가가 있는 게임(`community.mostReviewed`, 출처 무관)은 점수 자리에 끼움(페이지 경계 `cut`). PlayPick 평가 0개인 게관위 게임은 IGDB를 끝까지 본 뒤에. 비슷한 게임은 맞는 조건 수 먼저(`compareSimilar`)
 
+추천 목록 정렬 버튼(`ResultsPage.jsx` `SORTS`, 주소 `order=`): **평가 순·평점 순** 두 버튼, 처음 누르면 많은/높은 순(↑), 다시 누르면 적은/낮은 순(↓). 기본 `count`(위 한 줄 순서), `count_asc`·`rating`·`rating_asc`는 IGDB에 그 순서로 물음(`igdbProvider` `ORDER_PHASES`·`findOrdered`: 평점 순은 평가 50개(`RATED_MIN`) 이상 먼저, 평가 적은 순은 평가 없는 게임 맨 뒤) → 묶음 안에서 PlayPick 평가까지 합쳐 다시 줄 세움(`ranking.js` `sortResults`), 끼울 게임 없음, 게관위 등은 IGDB 뒤. 2026-11-14에 '추천순' 포함 3버튼으로 만들었다가 없앴고, 2026-12-04 기본을 평가 많은 순으로 두고 다시 넣음
+
 '모든 조건 일치' 개수: 목록을 먼저 보여 준 뒤 화면이 `GET /api/recommendations/count`로 따로 받음(`app.js` `countFullMatches`) — 목록과 같은 판정으로 IGDB(500개씩, 최대 5000번째까지)·끼울 게임·회원 제보·Steam·게관위를 세어 **500개까지 정확한 수, 넘으면 '500+'**, 못 세면 IGDB 기준 '약 N'/'여러 개'. 5분 저장, IP당 분당 20번
 
 - 사용자와는 **항상 한국어**로 대화. 설명은 짧게.

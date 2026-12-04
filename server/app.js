@@ -34,7 +34,7 @@ import { createSteamTrailers } from './services/steamTrailer.js';
 import { createPricing, createSteamPrice } from './services/pricing.js';
 import { createMatchLength, matchKey } from './services/matchLength.js';
 import { createSteamGames } from './services/steamGames.js';
-import { rankGames } from './services/ranking.js';
+import { rankGames, RESULT_ORDERS, sortResults } from './services/ranking.js';
 import { buildProfile, rankForYou, ratingSignal, topGenres, MIN_SIGNALS } from './services/forYou.js';
 import { cached } from './community/cached.js';
 import { createAppArt, pickArt } from './services/appArt.js';
@@ -355,7 +355,7 @@ const POPULAR_POOL = 200; // 인기 게임 PlayPick·합계 순위를 계산하�
    */
   const onlyIdsFor = (criteria) => (criteria.price === 'free' ? pricing.popularFreeIds?.() ?? null : null);
 
-  async function igdbRounds(criteria, offset) {
+  async function igdbRounds(criteria, offset, order) {
     const onlyIds = onlyIdsFor(criteria);
     let total = null;
     let pos = offset;
@@ -364,7 +364,7 @@ const POPULAR_POOL = 200; // 인기 게임 PlayPick·합계 순위를 계산하�
     // 한 번에 화면 한 묶음(24개) 넘게 모이면 멈춤 — 적게 모이면 '더 보기' 때 찔끔찔끔 보임
     // 유료·무료는 IGDB 검색으로 못 거르고 받은 뒤 거름 → 더 많이 훑음
     for (let round = 0; round < (criteria.price && !onlyIds ? 6 : 3); round++) {
-      const r = await catalog.findMatches(criteria, { offset: pos, limit: IGDB_SCAN, ...(onlyIds && { onlyIds }) });
+      const r = await catalog.findMatches(criteria, { offset: pos, limit: IGDB_SCAN, ...(onlyIds && { onlyIds }), ...(order !== 'count' && { order }) });
       if (!r || r.failed) return round ? { games, total, hasMore: true, nextOffset: pos, warning } : r;
       if (round === 0) total = r.total;
       const f = await partySize.fill(r.games, round ? { waitMs: 3000 } : undefined);
@@ -961,6 +961,10 @@ const POPULAR_POOL = 200; // 인기 게임 PlayPick·합계 순위를 계산하�
     if (p === '/api/recommendations') {
       const { criteria, errors } = parseCriteria(Object.fromEntries(url.searchParams));
       if (errors.length) return sendJson(res, 400, { error: { code: 'INVALID_CRITERIA', message: errors.join(' ') } });
+      // 정렬: 평가 많은 순(count, 기본 — IGDB·PlayPick 평가 수로 한 줄) · 평가 적은 순 · 평점 높은/낮은 순
+      const order = url.searchParams.get('order') || 'count';
+      if (!RESULT_ORDERS.includes(order)) throw apiError('BAD_REQUEST', '알 수 없는 정렬입니다.', 400);
+      const sorted = order !== 'count';
       const num = (k) => Math.min(Math.max(0, Math.floor(Number(url.searchParams.get(k)) || 0)), 50_000);
       const offset = Math.min(num('offset'), 5000); // IGDB 위치
       const goffset = num('goffset'); // 게임위(IGDB에 없는 게임) 위치
@@ -980,7 +984,7 @@ const POPULAR_POOL = 200; // 인기 게임 PlayPick·합계 순위를 계산하�
       // 1) 모든 조건 일치: IGDB 전체에서 필터 검색  2) 일부 일치: 인기 후보에서 판정(첫 요청만)  3) IGDB에 없는 게임위 게임
       // 셋을 동시에 시작하되, '비슷한 게임' 후보와 게관위 게임은 IGDB가 이번에 끝날 때만 기다림
       // (IGDB가 더 있으면 어차피 이번 응답에 안 쓰므로 기다리지 않고 캐시만 데워 둠 → 첫 화면이 빨라짐)
-      const igdbP = wantIgdb && !igdbDoneParam ? timed('IGDB+AI', () => igdbRounds(criteria, offset)) : Promise.resolve({ games: [], total: null, hasMore: false, skipped: true });
+      const igdbP = wantIgdb && !igdbDoneParam ? timed('IGDB+AI', () => igdbRounds(criteria, offset, order)) : Promise.resolve({ games: [], total: null, hasMore: false, skipped: true });
       // 첫 요청, 또는 '더 보기'로 IGDB가 이번에 끝나는 요청(첫 요청에서 미뤘던 후보를 이때 붙임)
       const wantPool = !more || (more === 'full' && !igdbDoneParam);
       const poolP = wantPool ? timed('인기 후보', () => catalog.listGames(criteria)) : null;
@@ -1010,7 +1014,8 @@ const POPULAR_POOL = 200; // 인기 게임 PlayPick·합계 순위를 계산하�
         const useGrac = !!grac && !igdbHasMore; // IGDB가 끝났을 때만 게관위 게임을 씀 (아니면 버리고 위치도 그대로)
         const judge = async (games) => (await decorate(games, user)).filter(listable).map((game) => ({ game, evaluation: evaluateGame(game, criteria) }));
         // PlayPick 평가가 있는 게임 + 플랫폼·장르를 고친 IGDB 게임: 모든 조건 일치만, 점수 자리에 끼움 (IGDB·게관위 흐름에서는 뺌)
-        const reviewed = byPopularity((await judge(uniqueGames([...(await reviewedGames()), ...(await retaggedGames())]))).filter((x) => x.evaluation.isFullMatch));
+        // (다른 정렬이면 끼우지 않고 IGDB가 준 순서대로 — IGDB 흐름에 그대로 들어 있음)
+        const reviewed = sorted ? [] : byPopularity((await judge(uniqueGames([...(await reviewedGames()), ...(await retaggedGames())]))).filter((x) => x.evaluation.isFullMatch));
         const reviewedIds = new Set(reviewed.map((x) => x.game.id));
         // 이번 IGDB 묶음의 마지막 평가 수 — 이보다 크고 앞 페이지 경계 이하인 '끼울 게임'을 이 페이지에
         const lo = igdbHasMore ? (paged.games.at(-1)?.globalRating?.count ?? 0) : -Infinity;
@@ -1026,11 +1031,13 @@ const POPULAR_POOL = 200; // 인기 게임 PlayPick·합계 순위를 계산하�
         const gFull = gResults.filter((x) => x.evaluation.isFullMatch && !reviewedIds.has(x.game.id));
         const gPartial = gResults.filter((x) => !x.evaluation.isFullMatch);
         const poolPartial = pool ? recommend((await decorate(pool.games, user)).filter(listable), criteria).partialMatches : [];
-        const fullMatches = [...mergeByPopularity(igdbFull, extras), ...gFull];
-        const partialMatches = [...poolPartial, ...gPartial].sort(compareSimilar);
+        // 다른 정렬: IGDB가 그 순서로 준 묶음을 PlayPick 평가까지 합쳐 한 번 더 줄 세움(묶음 안에서), 게관위 등은 IGDB 뒤에
+        const fullMatches = sorted ? [...sortResults(igdbFull, order), ...sortResults(gFull, order)] : [...mergeByPopularity(igdbFull, extras), ...gFull];
+        const similar = [...poolPartial, ...gPartial].sort(compareSimilar);
+        const partialMatches = sorted ? sortResults(similar, order, { byMatch: true }) : similar;
         const gracHasMore = useGrac ? !!grac.hasMore : true; // 아직 안 받았으면 남은 것으로
         return sendJson(res, 200, {
-          meta: meta(), warnings, criteria, paged: true, gracTo,
+          meta: meta(), warnings, criteria, order, paged: true, gracTo,
           fullMatches, partialMatches,
           totalFull: criteria.price ? null : paged.total, // 유료·무료는 IGDB가 못 세어 '여러 개' // IGDB 기준 개수(첫 요청만)
           igdbDone: !igdbHasMore,
@@ -1042,10 +1049,10 @@ const POPULAR_POOL = 200; // 인기 게임 PlayPick·합계 순위를 계산하�
       const { games: listed, warnings } = pool ?? (await (poolP ?? catalog.listGames(criteria)));
       const games = [...await submissions.approvedGames(), ...steamGames.games(), ...listed];
       const found = recommend((await decorate(games, user)).filter(listable), criteria);
-      const fullMatches = byPopularity(found.fullMatches);
-      const partialMatches = found.partialMatches.sort(compareSimilar);
+      const fullMatches = sorted ? sortResults(found.fullMatches, order) : byPopularity(found.fullMatches);
+      const partialMatches = sorted ? sortResults(found.partialMatches.sort(compareSimilar), order, { byMatch: true }) : found.partialMatches.sort(compareSimilar);
       if (paged?.failed) warnings.unshift(`IGDB 전체 검색에 실패해 (${paged.failed.message}) 인기 게임 후보 안에서만 찾았어요.`);
-      return sendJson(res, 200, { meta: meta(), warnings, criteria, paged: false, totalGames: games.length, fullMatches: more ? [] : fullMatches, partialMatches: more ? [] : partialMatches });
+      return sendJson(res, 200, { meta: meta(), warnings, criteria, order, paged: false, totalGames: games.length, fullMatches: more ? [] : fullMatches, partialMatches: more ? [] : partialMatches });
     }
 
     // 추천 목록 '모든 조건 일치' 정확한 개수(500개까지, 넘으면 500+). 목록을 먼저 보여 준 뒤 화면이 따로 부름
